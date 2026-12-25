@@ -386,7 +386,18 @@ def free_from(lst, key):
             return pt
     return None
 
+def find_free_ports(count=20):
+    found = []
+    for pt in list(range(10000, 60000, 17)):
+        if pt not in owner_tcp and pt not in owner_udp:
+            found.append(pt)
+            if len(found) >= count:
+                break
+    return found
+
 head("4/4  Ports")
+FREE_POOL = find_free_ports(20)
+info(f"Found {len(FREE_POOL)} conflict-free ports: {', '.join(map(str, FREE_POOL))}")
 PLAN = {}
 ORIGIN_RULES = []
 for key, name, _, _ in SEL:
@@ -396,7 +407,7 @@ for key, name, _, _ in SEL:
         PLAN[key] = {"port": want, "client_port": 0}; claim(want, key)
         print(f"  {name:22s} port {want}{'/udp' if key in UDP_ONLY else ''}")
         continue
-    alt = free_from(PREF[key], key)
+    alt = free_from(PREF[key] + FREE_POOL, key)
     cdn_note = key in CDN_KEYS and (alt is None or alt not in CF_HTTPS)
     print(f"  {Y}{name:22s} port {want} is used by {who}{N}")
     if key in CDN_KEYS and alt in CF_HTTPS:
@@ -781,20 +792,34 @@ if not A.no_test and XRAY and SUB:
         def probe(m):
             name, pt = m
             for _ in range(2):
-                if sh(f"curl -s -o /dev/null -m 15 -w '%{{http_code}}' --socks5-hostname 127.0.0.1:{pt} "
-                      "https://www.google.com/generate_204", 20) == "204":
-                    return name, True
-            return name, False
+                out = sh(f"curl -s -o /dev/null -m 15 -w '%{{http_code}}:%{{time_total}}' --socks5-hostname 127.0.0.1:{pt} "
+                         "https://www.google.com/generate_204", 20)
+                if out.startswith("204:"):
+                    try:
+                        ms = int(float(out.split(":", 1)[1]) * 1000)
+                    except Exception:
+                        ms = 0
+                    return name, True, ms
+            return name, False, 99999
+        results = []
         try:
             with cfut.ThreadPoolExecutor(6) as ex:
-                for name, okk in ex.map(probe, meta):
+                for name, okk, ms in ex.map(probe, meta):
                     total += 1; passed += okk
-                    print(f"  {G + 'OK  ' + N if okk else R + 'FAIL' + N} {name}")
+                    results.append((name, okk, ms))
+                    ms_txt = f" {D}({ms} ms){N}" if okk else ""
+                    print(f"  {G + 'OK  ' + N if okk else R + 'FAIL' + N} {name}{ms_txt}")
         finally:
             pr.terminate()
             try: os.remove("/tmp/.pg-pro-e2e.json")
             except Exception: pass
         info(f"{passed}/{total} configs work")
+        best = sorted([r for r in results if r[1]], key=lambda x: x[2])
+        if best:
+            head("Best config for this server")
+            for idx, (name, _, ms) in enumerate(best[:5], 1):
+                mark = G + "★ BEST" + N if idx == 1 else f"  #{idx}  "
+                print(f"  {mark}  {B}{name}{N}  {D}{ms} ms{N}")
 
 # =========================================================================== done
 head("Done")
