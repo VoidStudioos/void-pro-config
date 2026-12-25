@@ -151,18 +151,20 @@ if not ok(code):
     die("Cannot talk to the PasarGuard API at", PANEL, "-", err(me))
 if not me.get("is_sudo") and me.get("role") not in ("sudo", "full_access"):
     die(f"Admin '{me.get('username')}' is not a sudo/full-access admin.")
-code, core_cfg = call("GET", "/api/core/config")
-if not ok(code) or not isinstance(core_cfg, dict):
-    core_cfg = {}
-XVER = sh("xray version 2>/dev/null | head -n1") or "?"
-info(f"admin {me.get('username')} · xray {XVER} · {PANEL}")
-if not str(XVER).startswith("26"):
-    warn("Xray-core is not 26.x — FinalMask, Hysteria2 and Sudoku need it (PasarGuard > Xray settings > update core).")
 XRAY = ENV.get("XRAY_EXECUTABLE_PATH", "")
 if not XRAY or not os.path.exists(XRAY):
     XRAY = next(iter(glob.glob("/var/lib/pasarguard/xray-core/xray") + glob.glob("/var/lib/pasarguard-node/xray-core/xray") + glob.glob("/var/lib/marzban/xray-core/xray") + glob.glob("/usr/local/bin/xray") + glob.glob("/usr/bin/xray")), "")
 if not XRAY:
     die("Could not find the Xray binary on this server. PasarGuard's master Xray must run here.")
+code, core_cfg = call("GET", "/api/core/config")
+if not ok(code) or not isinstance(core_cfg, dict):
+    core_cfg = {}
+_xv = sh(f"'{XRAY}' version 2>/dev/null | head -n1")
+_xm = re.search(r"(\d+\.\d+\.\d+)", _xv)
+XVER = _xm.group(1) if _xm else "?"
+info(f"admin {me.get('username')} · xray {XVER} · {PANEL}")
+if not str(XVER).startswith("26"):
+    warn("Xray-core is not 26.x — FinalMask, Hysteria2 and Sudoku need it (PasarGuard > Xray settings > update core).")
 DBURL = ENV.get("SQLALCHEMY_DATABASE_URL", "")
 DB = re.sub(r"^sqlite[^:]*:/+", "/", DBURL) if DBURL.startswith("sqlite") else ""
 if not DB or not os.path.exists(DB):
@@ -227,7 +229,7 @@ def issue_cert(d):
     out = sh(f"{acme} --issue -d {d} --standalone --httpport 80 --keylength ec-256 --force", 240)
     os.makedirs(f"/root/cert/{d}", exist_ok=True)
     sh(f"{acme} --install-cert -d {d} --ecc --fullchain-file /root/cert/{d}/fullchain.pem "
-       f"--key-file /root/cert/{d}/privkey.pem --reloadcmd 'x-ui restart'", 60)
+       f"--key-file /root/cert/{d}/privkey.pem --reloadcmd 'pasarguard restart'", 60)
     if os.path.exists(f"/root/cert/{d}/fullchain.pem"):
         info(f"certificate issued for {d}"); return f"/root/cert/{d}/fullchain.pem", f"/root/cert/{d}/privkey.pem"
     warn("certificate issue failed:", out[-200:]); return None, None
