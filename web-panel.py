@@ -1,0 +1,330 @@
+#!/usr/bin/env python3
+"""
+void-pro-config Web Panel (zero external dependencies - Python 3 stdlib only)
+Run on the PasarGuard server:
+    python3 web-panel.py --port 8095
+"""
+import argparse
+import json
+import os
+import re
+import socket
+import subprocess
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+INSTALLER = os.path.join(SCRIPT_DIR, "install-pasarguard.sh")
+
+STATE = {
+    "running": False,
+    "output": "",
+    "exit_code": None,
+}
+STATE_LOCK = threading.Lock()
+
+
+def scan_free_ports(count=20):
+    used = set()
+    try:
+        out = subprocess.check_output(["ss", "-H", "-tuln"], text=True, timeout=5)
+        for line in out.splitlines():
+            m = re.search(r":(\d+)\s", line)
+            if m:
+                used.add(int(m.group(1)))
+    except Exception:
+        pass
+    free = []
+    for pt in range(10000, 60000, 17):
+        if pt in used:
+            continue
+        ok = True
+        for fam, kind in ((socket.AF_INET, socket.SOCK_STREAM), (socket.AF_INET, socket.SOCK_DGRAM)):
+            try:
+                s = socket.socket(fam, kind)
+                s.bind(("0.0.0.0", pt))
+                s.close()
+            except OSError:
+                ok = False
+                break
+        if ok:
+            free.append(pt)
+            if len(free) >= count:
+                break
+    return free
+
+
+def run_installer(args):
+    with STATE_LOCK:
+        if STATE["running"]:
+            return False
+        STATE["running"] = True
+        STATE["output"] = ""
+        STATE["exit_code"] = None
+
+    def worker():
+        cmd = ["bash", INSTALLER, "--yes"] + args
+        try:
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1,
+            )
+            for line in proc.stdout:
+                with STATE_LOCK:
+                    STATE["output"] += line
+            proc.wait()
+            with STATE_LOCK:
+                STATE["exit_code"] = proc.returncode
+        except Exception as e:
+            with STATE_LOCK:
+                STATE["output"] += f"\n[ERROR] {e}\n"
+                STATE["exit_code"] = -1
+        finally:
+            with STATE_LOCK:
+                STATE["running"] = False
+
+    threading.Thread(target=worker, daemon=True).start()
+    return True
+
+
+HTML = """<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Void Pro-Config | پنل پاسارگارد</title>
+<style>
+  :root {
+    --bg: #0b0f19;
+    --card: #121826;
+    --border: #232d42;
+    --text: #e6edf7;
+    --muted: #8b9bb4;
+    --accent: #38bdf8;
+    --ok: #22c55e;
+    --err: #ef4444;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+  body { background: var(--bg); color: var(--text); padding: 24px 16px; line-height: 1.6; }
+  .wrap { max-width: 920px; margin: 0 auto; }
+  header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 12px; }
+  h1 { font-size: 22px; color: var(--accent); }
+  .sub { color: var(--muted); font-size: 13px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 18px; margin-bottom: 16px; }
+  .card h2 { font-size: 15px; margin-bottom: 12px; color: #fff; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  input[type=text], input[type=number] {
+    width: 100%; background: #0b0f19; border: 1px solid var(--border); color: var(--text);
+    padding: 9px 11px; border-radius: 8px; font-size: 13px; direction: ltr; text-align: left;
+  }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px; background: #0b0f19;
+    border: 1px solid var(--border); padding: 6px 10px; border-radius: 8px; font-size: 13px; cursor: pointer;
+  }
+  .chip input { accent-color: var(--accent); }
+  .btn {
+    background: var(--accent); color: #05111a; border: none; padding: 10px 18px;
+    border-radius: 9px; font-weight: 700; font-size: 13px; cursor: pointer;
+  }
+  .btn.secondary { background: #1e293b; color: var(--text); border: 1px solid var(--border); }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .ports { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; direction: ltr; }
+  .port-badge { background: rgba(56,189,248,0.12); color: var(--accent); border: 1px solid rgba(56,189,248,0.3); padding: 3px 9px; border-radius: 6px; font-size: 12px; font-family: monospace; }
+  pre {
+    background: #06090f; border: 1px solid var(--border); border-radius: 10px; padding: 12px;
+    min-height: 200px; max-height: 420px; overflow: auto; font-size: 12px; direction: ltr; text-align: left;
+    white-space: pre-wrap; color: #d1e3f8;
+  }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .status { font-size: 13px; font-weight: 600; }
+  .status.ok { color: var(--ok); }
+  .status.err { color: var(--err); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Void Pro-Config</h1>
+      <div class="sub">وب‌پنل مدیریت کانفیگ‌های حرفه‌ای برای PasarGuard</div>
+    </div>
+    <button class="btn secondary" onclick="scanPorts()">اسکن ۲۰ پورت آزاد</button>
+  </header>
+
+  <div class="card">
+    <h2>۱. اطلاعات اتصال به پنل PasarGuard</h2>
+    <div class="grid">
+      <div>
+        <label>آدرس پنل (اختیاری)</label>
+        <input id="panel" type="text" placeholder="https://panel.example.com:8000">
+      </div>
+      <div>
+        <label>توکن ادمین (Bearer Token)</label>
+        <input id="token" type="text" placeholder="Admin JWT Token">
+      </div>
+      <div>
+        <label>دامنه‌ی مستقیم (ابر خاکستری)</label>
+        <input id="domain" type="text" placeholder="direct.example.com">
+      </div>
+      <div>
+        <label>دامنه‌ی CDN (ابر نارنجی)</label>
+        <input id="cdn" type="text" placeholder="cdn.example.com">
+      </div>
+      <div>
+        <label>نام کاربری جدید (اختیاری)</label>
+        <input id="email" type="text" placeholder="pro-user">
+      </div>
+      <div>
+        <label>تعداد آی‌پی تمیز کلادفلر</label>
+        <input id="clean" type="number" min="0" max="30" value="20">
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>۲. انتخاب کانفیگ‌ها</h2>
+    <div class="chips" id="cfg-list">
+      <label class="chip"><input type="checkbox" value="rv" checked> Reality Vision</label>
+      <label class="chip"><input type="checkbox" value="rx" checked> Reality XHTTP</label>
+      <label class="chip"><input type="checkbox" value="rg" checked> Reality gRPC</label>
+      <label class="chip"><input type="checkbox" value="tv" checked> TLS Vision</label>
+      <label class="chip"><input type="checkbox" value="tx" checked> TLS XHTTP</label>
+      <label class="chip"><input type="checkbox" value="ws" checked> CDN WS</label>
+      <label class="chip"><input type="checkbox" value="hu" checked> CDN HTTPUpgrade</label>
+      <label class="chip"><input type="checkbox" value="hy" checked> Hysteria2</label>
+      <label class="chip"><input type="checkbox" value="pq" checked> PQ Sudoku</label>
+      <label class="chip"><input type="checkbox" value="ss"> Shadowsocks-2022</label>
+    </div>
+    <div id="ports-box" class="ports"></div>
+  </div>
+
+  <div class="card">
+    <div class="row" style="margin-bottom: 12px;">
+      <button id="run-btn" class="btn" onclick="startInstall()">اجرا، نصب و بنچمارک</button>
+      <button class="btn secondary" onclick="startInstall(true)">تست خشک (Dry Run)</button>
+      <span id="status" class="status"></span>
+    </div>
+    <pre id="out">خروجی اجرای اسکریپت اینجا نمایش داده می‌شود...</pre>
+  </div>
+</div>
+
+<script>
+let timer = null;
+
+async function scanPorts() {
+  const box = document.getElementById('ports-box');
+  box.innerHTML = '<span class="sub">در حال اسکن پورت‌ها...</span>';
+  const r = await fetch('/api/scan-ports');
+  const d = await r.json();
+  box.innerHTML = d.ports.map(p => `<span class="port-badge">${p}</span>`).join('');
+}
+
+async function startInstall(dryRun = false) {
+  const configs = Array.from(document.querySelectorAll('#cfg-list input:checked')).map(el => el.value).join(',');
+  if (!configs) { alert('حداقل یک کانفیگ انتخاب کنید.'); return; }
+  const payload = {
+    panel: document.getElementById('panel').value.trim(),
+    token: document.getElementById('token').value.trim(),
+    domain: document.getElementById('domain').value.trim(),
+    cdn: document.getElementById('cdn').value.trim(),
+    email: document.getElementById('email').value.trim(),
+    clean: document.getElementById('clean').value.trim(),
+    configs,
+    dry_run: dryRun
+  };
+  document.getElementById('run-btn').disabled = true;
+  document.getElementById('status').textContent = 'در حال اجرا...';
+  document.getElementById('status').className = 'status';
+  await fetch('/api/run', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload) });
+  if (timer) clearInterval(timer);
+  timer = setInterval(poll, 1500);
+  poll();
+}
+
+async function poll() {
+  const r = await fetch('/api/status');
+  const d = await r.json();
+  const pre = document.getElementById('out');
+  pre.textContent = d.output || 'در انتظار خروجی...';
+  pre.scrollTop = pre.scrollHeight;
+  if (!d.running) {
+    clearInterval(timer);
+    document.getElementById('run-btn').disabled = false;
+    const st = document.getElementById('status');
+    if (d.exit_code === 0) {
+      st.textContent = 'با موفقیت انجام شد ✓';
+      st.className = 'status ok';
+    } else if (d.exit_code !== null) {
+      st.textContent = `پایان با خطا (کد ${d.exit_code})`;
+      st.className = 'status err';
+    }
+  }
+}
+</script>
+</body>
+</html>
+"""
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, fmt, *args):
+        return
+
+    def _json(self, code, obj):
+        body = json.dumps(obj).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if self.path == "/" or self.path.startswith("/?"):
+            body = HTML.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        elif self.path == "/api/scan-ports":
+            self._json(200, {"ports": scan_free_ports(20)})
+        elif self.path == "/api/status":
+            with STATE_LOCK:
+                self._json(200, dict(STATE))
+        else:
+            self._json(404, {"error": "not found"})
+
+    def do_POST(self):
+        if self.path != "/api/run":
+            self._json(404, {"error": "not found"})
+            return
+        ln = int(self.headers.get("Content-Length", "0"))
+        data = json.loads(self.rfile.read(ln).decode("utf-8") or "{}")
+        args = ["--ports", "auto"]
+        for k in ("panel", "token", "domain", "cdn", "email", "clean", "configs"):
+            v = str(data.get(k, "")).strip()
+            if v:
+                args += [f"--{k}", v]
+        if data.get("dry_run"):
+            args.append("--dry-run")
+        started = run_installer(args)
+        self._json(200 if started else 409, {"started": started})
+
+
+def main():
+    p = argparse.ArgumentParser(description="void-pro-config Web Panel")
+    p.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
+    p.add_argument("--port", type=int, default=8095, help="Bind port (default: 8095)")
+    a = p.parse_args()
+    srv = HTTPServer((a.host, a.port), Handler)
+    print(f"void-pro-config web panel running at http://{a.host}:{a.port}")
+    srv.serve_forever()
+
+
+if __name__ == "__main__":
+    main()
