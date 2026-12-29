@@ -51,9 +51,9 @@ import concurrent.futures as cfut
 
 REPO_RAW = os.environ.get("REPO_RAW", "")
 p = argparse.ArgumentParser()
-for a in ("--domain", "--cdn", "--configs", "--email", "--token", "--clean", "--ports", "--panel"):
+for a in ("--domain", "--cdn", "--configs", "--email", "--token", "--clean", "--ports", "--panel", "--sni", "--resolver"):
     p.add_argument(a)
-for a in ("--no-bbr", "--no-test", "--yes", "--dry-run", "--no-mldsa"):
+for a in ("--no-bbr", "--no-test", "--yes", "--dry-run", "--no-mldsa", "--national"):
     p.add_argument(a, action="store_true")
 A = p.parse_args()
 
@@ -195,12 +195,17 @@ CF_NETS = [ipaddress.ip_network(n) for n in (
     "188.114.96.0/20 197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 "
     "131.0.72.0/22 2400:cb00::/32 2606:4700::/32 2803:f800::/32 2405:b500::/32 2405:8100::/32 2a06:98c0::/29 "
     "2c0f:f248::/32").split()]
+ARVAN_NETS = [ipaddress.ip_network(n) for n in (
+    "185.143.232.0/22 92.114.16.0/24 94.101.182.0/24 188.229.116.128/29 2.189.255.128/28 "
+    "185.228.238.0/28 94.182.182.240/28 94.182.153.24/29 158.255.77.232/29 89.45.48.64/28 "
+    "37.32.16.0/27 37.32.17.0/27 37.32.18.0/27 37.32.19.0/27").split()]
 def ips_of(d):
     try:
         return sorted({a[4][0] for a in socket.getaddrinfo(d, None)})
     except Exception:
         return []
 is_cf = lambda ip: any(ipaddress.ip_address(ip) in n for n in CF_NETS if ipaddress.ip_address(ip).version == n.version)
+is_arvan = lambda ip: any(ipaddress.ip_address(ip) in n for n in ARVAN_NETS if ipaddress.ip_address(ip).version == n.version)
 
 def find_cert(d):
     cands = [(settings.get("webCertFile"), settings.get("webKeyFile")), (settings.get("subCertFile"), settings.get("subKeyFile")),
@@ -234,27 +239,43 @@ def issue_cert(d):
         info(f"certificate issued for {d}"); return f"/root/cert/{d}/fullchain.pem", f"/root/cert/{d}/privkey.pem"
     warn("certificate issue failed:", out[-200:]); return None, None
 
+def issue_self_signed(d):
+    """10-year EC-256 origin certificate for ArvanCDN / Cloudflare Full SSL mode when Let's Encrypt is unreachable (National Net)."""
+    os.makedirs(f"/root/cert/{d}", exist_ok=True)
+    cf, kf = f"/root/cert/{d}/fullchain.pem", f"/root/cert/{d}/privkey.pem"
+    sh(f"openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -sha256 -days 3650 "
+       f"-keyout '{kf}' -out '{cf}' -subj '/CN={d}' -addext 'subjectAltName=DNS:{d}'", 30)
+    if os.path.exists(cf) and os.path.exists(kf):
+        info(f"self-signed origin certificate generated for {d} (works with ArvanCDN / Cloudflare SSL = Full)")
+        return cf, kf
+    return None, None
+
+if A.national:
+    info("National Network (نت ملی) mode enabled: ArvanCDN + Iranian SNI/Host Spoofing + Domestic DNS Resolver")
 if len(nodes) > 1:
     warn(f"This panel has {len(nodes)} nodes. The new inbounds go into the shared 'master' Xray config, so every node")
     warn("that follows the master config will get them (the hosts still point to THIS server).")
     if not yes("Continue?", False):
         sys.exit(0)
 # =========================================================================== 1. domain
-head("1/4  Your domain (direct, Cloudflare grey cloud)")
+head("1/4  Your domain (direct, grey cloud)")
 print(f"  {D}Used for TLS configs and Hysteria2. Must point straight to this server ({PUB4}).{N}")
 guess = A.domain or settings.get("webDomain") or settings.get("subDomain") or (phost if re.search(r"[a-z]", phost) else "")
 if not guess:
     for d in glob.glob("/root/cert/*/fullchain.pem"):
         guess = d.split("/")[3]; break
-DOMAIN = (A.domain if A.domain is not None else ask("Domain (Enter = none, only REALITY configs)", guess)).strip().lower()
+DOMAIN = (A.domain if A.domain is not None else ask("Domain (Enter = none, only REALITY / Spoof / CDN configs)", guess)).strip().lower()
 CERT = KEY = None
+SELF_SIGNED = False
 if DOMAIN:
     ips = ips_of(DOMAIN)
     if not ips:
         warn(f"{DOMAIN} does not resolve. Fix DNS, then run again."); DOMAIN = ""
-    elif any(is_cf(i) for i in ips):
-        warn(f"{DOMAIN} is behind Cloudflare (orange). It must be DNS-only (grey) for direct configs.")
-        warn("Turn the proxy off for it in Cloudflare, or use it as your CDN domain instead.")
+    elif any(is_cf(i) or is_arvan(i) for i in ips):
+        warn(f"{DOMAIN} is behind Cloudflare/ArvanCDN. It must be direct (DNS-only) for direct TLS configs.")
+        if not A.cdn:
+            A.cdn = DOMAIN
+            info(f"Using {DOMAIN} as your CDN domain instead.")
         DOMAIN = ""
     else:
         if PUB4 not in ips and (not PUB6 or PUB6 not in ips):
@@ -262,44 +283,64 @@ if DOMAIN:
         CERT, KEY = find_cert(DOMAIN)
         if CERT:
             info(f"certificate found: {CERT}")
-        elif yes(f"No valid certificate for {DOMAIN}. Issue one now with Let's Encrypt?", True):
+        elif not A.national and yes(f"No valid certificate for {DOMAIN}. Issue one now with Let's Encrypt?", True):
             CERT, KEY = issue_cert(DOMAIN)
+        if not CERT and A.national:
+            CERT, KEY = issue_self_signed(DOMAIN)
+            SELF_SIGNED = bool(CERT)
         if not CERT:
-            warn("No certificate — TLS, CDN and Hysteria2 configs will be skipped.")
+            warn("No certificate — direct TLS and Hysteria2 configs will be skipped.")
 ADDR = DOMAIN or PUB4
 
-# =========================================================================== 2. CDN domain
+# =========================================================================== 2. CDN domain (Cloudflare / ArvanCDN)
 CDN = ""
-if CERT:
-    head("2/4  CDN domain (Cloudflare orange cloud)")
-    print(f"  {D}A subdomain proxied by Cloudflare to this server, SSL/TLS mode = Full. Enter = skip CDN.{N}")
-    CDN = (A.cdn if A.cdn is not None else ask("CDN domain", "")).strip().lower()
+CDN_PROVIDER = ""
+if CERT or A.cdn or A.national or INTERACTIVE:
+    head("2/4  CDN domain (Cloudflare or ArvanCDN)")
+    print(f"  {D}A subdomain proxied by ArvanCDN (نت ملی) or Cloudflare to this server, SSL/TLS = Full. Enter = skip.{N}")
+    CDN = (A.cdn if A.cdn is not None else ask("CDN domain (ArvanCDN / Cloudflare)", "")).strip().lower()
     if CDN:
         ips = ips_of(CDN)
         if not ips:
             warn(f"{CDN} does not resolve — CDN skipped."); CDN = ""
-        elif not any(is_cf(i) for i in ips):
-            warn(f"{CDN} is not proxied by Cloudflare (orange cloud is off) — CDN skipped."); CDN = ""
-        else:
+        elif any(is_arvan(i) for i in ips):
+            CDN_PROVIDER = "arvan"
+            info(f"{CDN} is behind ArvanCDN (ابر آروان · مناسب نت ملی)")
+        elif any(is_cf(i) for i in ips):
+            CDN_PROVIDER = "cloudflare"
             info(f"{CDN} is behind Cloudflare")
+        elif A.national and PUB4 not in ips:
+            CDN_PROVIDER = "arvan"
+            info(f"{CDN} is behind domestic CDN / relay ({', '.join(ips[:3])})")
+        else:
+            warn(f"{CDN} is not proxied by Cloudflare or ArvanCDN — CDN skipped."); CDN = ""
+        if CDN and not CERT:
+            CERT, KEY = find_cert(CDN)
+            if not CERT:
+                CERT, KEY = issue_self_signed(CDN)
+                SELF_SIGNED = bool(CERT)
 
 # =========================================================================== 3. configs
 CATALOG = [
     # key, name, needs, description
-    ("rv", "⚡ Reality Vision", None, "fastest + stealthiest, main config"),
+    ("rv", "⚡ Reality Vision", None, "fastest + stealthiest, main config (supports Iranian SNI spoofing)"),
     ("rx", "🌀 Reality XHTTP", None, "REALITY over XHTTP, padding"),
     ("rg", "🔷 Reality gRPC", None, "REALITY over gRPC"),
-    ("tv", "🔐 TLS Vision", "tls", "real certificate, + Fragment and IPv6 variants"),
-    ("tx", "🛰 TLS XHTTP", "tls", "direct + CDN capable"),
-    ("ws", "🌐 CDN WS", "cdn", "Cloudflare WebSocket + clean IPs"),
-    ("hu", "🔗 CDN HTTPUpgrade", "cdn", "Cloudflare HTTPUpgrade"),
-    ("hy", "🚄 Hysteria2", "tls", "UDP/QUIC, Salamander FinalMask (needs UDP open)"),
+    ("sp", "🎭 HTTP Spoof", None, "TCP HTTP Host spoofing (snapp.ir, varzesh3.com, ...) for National Net"),
+    ("tv", "🔐 TLS Vision", "tls_ca", "real certificate, + Fragment and IPv6 variants"),
+    ("tx", "🛰 TLS XHTTP", "tls_any", "direct + CDN capable (ArvanCDN / Cloudflare)"),
+    ("ws", "🌐 CDN WS", "cdn", "ArvanCDN / Cloudflare WebSocket + clean IPs"),
+    ("hu", "🔗 CDN HTTPUpgrade", "cdn", "ArvanCDN / Cloudflare HTTPUpgrade"),
+    ("hy", "🚄 Hysteria2", "tls_ca", "UDP/QUIC, Salamander FinalMask (needs UDP open)"),
     ("pq", "🧬 PQ Sudoku", None, "post-quantum VLESS + Sudoku FinalMask (beta, Xray 26 clients)"),
     ("ov", "🛡 OpenVPN UDP", None, "classic OpenVPN: tls-crypt, AES-256-GCM, EC P-384 (easy to detect by DPI)"),
     ("ot", "🛡 OpenVPN TCP", None, "OpenVPN over TCP, for networks that block UDP"),
     # ("ss", ...) Shadowsocks-2022 is left out: PasarGuard cannot add users to it at runtime (Xray needs clients at start-up)
 ]
-avail = [c for c in CATALOG if c[2] is None or (c[2] == "tls" and CERT) or (c[2] == "cdn" and CDN)]
+avail = [c for c in CATALOG if c[2] is None
+         or (c[2] == "tls_ca" and CERT and not SELF_SIGNED and DOMAIN)
+         or (c[2] == "tls_any" and CERT and (CDN or (DOMAIN and not SELF_SIGNED)))
+         or (c[2] == "cdn" and CDN and CERT)]
 head("3/4  Which configs to add")
 for n, (k, name, _, desc) in enumerate(avail, 1):
     print(f"  {B}{n:2d}{N}) {name:22s} {D}{desc}{N}")
@@ -357,6 +398,7 @@ owner_tcp.setdefault(int(pport), "PasarGuard panel")
 
 CF_HTTPS = [443, 2053, 2083, 2087, 2096, 8443]
 PREF = {"rv": [443, 2443, 3443, 6443, 7443], "rx": [8443, 2443, 3443, 5443, 6443], "rg": [4443, 5443, 7443, 9444],
+        "sp": [8080, 8880, 2052, 2082, 2086],
         "tv": [9443, 9444, 10444, 11444], "tx": [2087, 2053, 2083, 2096, 8443], "ws": [2053, 2083, 2087, 2096, 8443],
         "hu": [2083, 2053, 2087, 2096, 8443], "hy": [443, 8443, 4443, 2053, 10443], "pq": [10443, 11443, 12443, 13443],
         "ss": [8080, 8388, 18080, 28080], "ov": [1194, 1195, 2194, 4194], "ot": [1194, 993, 2195, 5195]}
@@ -401,6 +443,14 @@ info(f"Found {len(FREE_POOL)} conflict-free ports: {', '.join(map(str, FREE_POOL
 PLAN = {}
 ORIGIN_RULES = []
 for key, name, _, _ in SEL:
+    if CDN_PROVIDER == "arvan" and key in CDN_KEYS:
+        arvan_pt = 443 if not busy(443, key) else free_from(FREE_POOL + PREF[key], "x")
+        orig = arvan_pt != 443
+        PLAN[key] = {"port": arvan_pt, "client_port": 443 if orig else 0, "origin_rule": orig}
+        claim(arvan_pt, key)
+        note = " (ArvanCDN edge 443 → server origin port)" if orig else ""
+        print(f"  {name:22s} port {arvan_pt}{note}")
+        continue
     want = PREF[key][0]
     who = busy(want, key)
     if not who:
@@ -448,43 +498,60 @@ for key, name, _, _ in SEL:
 if not PLAN:
     die("Nothing left to add.")
 
-# =========================================================================== REALITY targets + clean IPs
+# =========================================================================== REALITY targets + Spoofing + clean IPs
 def tls13_h2(sni):
     out = sh(f"echo | timeout 6 openssl s_client -connect {sni}:443 -servername {sni} -alpn h2 -tls1_3 2>/dev/null", 10)
     return "TLSv1.3" in out and "ALPN protocol: h2" in out
-SNI_POOL = ["dl.google.com", "addons.mozilla.org", "www.samsung.com", "www.nvidia.com", "www.speedtest.net",
-            "www.amd.com", "www.asus.com", "www.lovelive-anime.jp"]
+INTL_SNI_POOL = ["dl.google.com", "addons.mozilla.org", "www.samsung.com", "www.nvidia.com", "www.speedtest.net",
+                 "www.amd.com", "www.asus.com", "www.lovelive-anime.jp"]
+IR_SNI_POOL = ["www.varzesh3.com", "snapp.ir", "app.snapp.taxi", "www.digikala.com", "www.aparat.com",
+               "divar.ir", "www.filimo.com", "torob.com"]
+CUSTOM_SNI = [x.strip().lower() for x in (A.sni or "").split(",") if x.strip()]
+SPOOF_DOMS = CUSTOM_SNI or ["snapp.ir", "www.varzesh3.com", "www.digikala.com", "www.aparat.com"]
+SNI_POOL = CUSTOM_SNI or (IR_SNI_POOL if A.national else INTL_SNI_POOL)
 if any(k in PLAN for k in ("rv", "rx", "rg")):
     with cfut.ThreadPoolExecutor(8) as ex:
         okmap = dict(zip(SNI_POOL, ex.map(tls13_h2, SNI_POOL)))
     GOOD_SNI = [s for s in SNI_POOL if okmap[s]] or SNI_POOL
+    info(f"REALITY SNI targets: {', '.join(GOOD_SNI[:4])}")
 else:
     GOOD_SNI = SNI_POOL
 sni = lambda i: GOOD_SNI[i % len(GOOD_SNI)]
 
+FALLBACK_ARVAN = [
+    "185.143.232.10", "185.143.232.120", "185.143.233.10", "185.143.233.120",
+    "185.143.234.10", "185.143.234.120", "185.143.235.10", "185.143.235.120",
+    "92.114.16.10", "92.114.16.120", "94.101.182.10", "94.101.182.120",
+    "37.32.16.10", "37.32.17.10", "37.32.18.10", "37.32.19.10",
+]
 CLEAN = []
 if CLEAN_N and CDN:
-    lst = sh(f"curl -fsSL -m10 {REPO_RAW}/clean-ips.txt") if REPO_RAW else ""
-    cand = [l.split("#")[0].strip() for l in lst.splitlines() if l.split("#")[0].strip()]
-    if not cand:
-        cand = __FALLBACK_CLEAN__
+    if CDN_PROVIDER == "arvan":
+        lst = sh(f"curl -fsSL -m10 {REPO_RAW}/arvan-ips.txt") if REPO_RAW else ""
+        cand = [l.split("#")[0].strip() for l in lst.splitlines() if l.split("#")[0].strip()] or FALLBACK_ARVAN
+    else:
+        lst = sh(f"curl -fsSL -m10 {REPO_RAW}/clean-ips.txt") if REPO_RAW else ""
+        cand = [l.split("#")[0].strip() for l in lst.splitlines() if l.split("#")[0].strip()] or __FALLBACK_CLEAN__
     cdn_port = next((PLAN[k]["port"] for k in ("ws", "hu", "tx") if k in PLAN and not PLAN[k].get("origin_rule")), None)
     if not cdn_port and any(PLAN.get(k, {}).get("origin_rule") for k in ("ws", "hu", "tx")):
-        cdn_port = 443          # Origin-Rule mode: clients reach Cloudflare on 443
+        cdn_port = 443          # Origin-Rule mode: clients reach CDN on 443
     if cdn_port:
-        def via_cf(a):
+        def via_cdn_probe(a):
             ip = a if re.match(r"^[\d.]+$", a) else (next((x for x in ips_of(a) if ":" not in x), "") or "")
-            if not ip or not is_cf(ip):
+            if not ip:
                 return None
-            r = sh(f"curl -s -o /dev/null -m6 -w '%{{http_code}} %{{time_connect}}' --resolve {CDN}:{cdn_port}:{ip} "
+            if CDN_PROVIDER == "cloudflare" and not is_cf(ip):
+                return None
+            r = sh(f"curl -sk -o /dev/null -m6 -w '%{{http_code}} %{{time_connect}}' --resolve {CDN}:{cdn_port}:{ip} "
                    f"https://{CDN}:{cdn_port}/", 10)
             code, _, t = r.partition(" ")
             return (a, float(t or 9)) if code and code != "000" else None
-        info(f"checking {len(cand)} Cloudflare clean IPs / domains against {CDN} ...")
+        lbl = "ArvanCDN" if CDN_PROVIDER == "arvan" else "Cloudflare"
+        info(f"checking {len(cand)} {lbl} clean IPs against {CDN} ...")
         with cfut.ThreadPoolExecutor(16) as ex:
-            res = [r for r in ex.map(via_cf, cand) if r]
+            res = sorted([r for r in ex.map(via_cdn_probe, cand) if r], key=lambda x: x[1])
         CLEAN = [a for a, _ in res][:CLEAN_N]
-        info(f"{len(CLEAN)} clean addresses ready")
+        info(f"{len(CLEAN)} clean {lbl} addresses ready")
 
 # =========================================================================== summary + confirm
 head("Plan")
@@ -534,8 +601,8 @@ def reality(network, target, extra):
     s = {"network": network, "security": "reality", "realitySettings": rs}
     s.update(extra); return s
 def tls(alpn, strict=False):
-    # strict = direct (not behind Cloudflare): TLS 1.3 only and no answer to unknown server names
-    t = {"serverName": DOMAIN, "minVersion": "1.3" if strict else "1.2", "maxVersion": "1.3", "alpn": alpn,
+    # strict = direct (not behind Cloudflare/ArvanCDN): TLS 1.3 only and no answer to unknown server names
+    t = {"serverName": DOMAIN or CDN, "minVersion": "1.3" if strict else "1.2", "maxVersion": "1.3", "alpn": alpn,
          "certificates": [{"certificateFile": CERT, "keyFile": KEY}]}
     if strict:
         t["rejectUnknownSni"] = True
@@ -543,6 +610,30 @@ def tls(alpn, strict=False):
 def tls_stream(network, extra, alpn, strict=False):
     s = {"network": network, "security": "tls", "tlsSettings": tls(alpn, strict)}; s.update(extra); return s
 TCP = {"tcpSettings": {"header": {"type": "none"}}}
+def spoof_stream():
+    return {"network": "tcp", "security": "none",
+            "tcpSettings": {"header": {
+                "type": "http",
+                "request": {
+                    "version": "1.1", "method": "GET", "path": ["/"],
+                    "headers": {
+                        "Host": list(dict.fromkeys(SPOOF_DOMS)),
+                        "User-Agent": ["Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"],
+                        "Accept-Encoding": ["gzip, deflate"],
+                        "Connection": ["keep-alive"],
+                        "Pragma": "no-cache"
+                    }
+                },
+                "response": {
+                    "version": "1.1", "status": "200", "reason": "OK",
+                    "headers": {
+                        "Content-Type": ["application/octet-stream", "video/mpeg"],
+                        "Transfer-Encoding": ["chunked"],
+                        "Connection": ["keep-alive"],
+                        "Pragma": "no-cache"
+                    }
+                }
+            }}}
 XH = lambda: {"path": "/" + hx(5), "host": "", "mode": "auto", "xPaddingBytes": "100-1000"}
 VL = lambda flow=False: {"clients": [], "decryption": "none", **({"flow": "xtls-rprx-vision"} if flow else {})}
 SNIFF = {"enabled": True, "destOverride": ["http", "tls", "quic"], "metadataOnly": False, "routeOnly": True}
@@ -602,6 +693,7 @@ BUILD = {
     "rv": ("vless", lambda: (VL(True), reality("tcp", sni(0), TCP))),
     "rx": ("vless", lambda: (VL(), reality("xhttp", sni(1), {"xhttpSettings": XH()}))),
     "rg": ("vless", lambda: (VL(), reality("grpc", sni(2), {"grpcSettings": {"serviceName": hx(4), "multiMode": True}}))),
+    "sp": ("vless", lambda: (VL(), spoof_stream())),
     "tv": ("vless", lambda: (VL(True), tls_stream("tcp", TCP, ["h2", "http/1.1"], True))),
     "tx": ("vless", lambda: (VL(), tx_stream())),
     "ws": ("vless", lambda: (VL(), ws_stream())),
@@ -622,8 +714,8 @@ BUILD = {
 }
 # FRAG goes through PasarGuard's own validated host field (length,interval,packets)
 FRAG = "10-30,5-15,tlshello"
-def host(remark, addr, port=None, sni_=None, hhdr=None, frag=False, tls_=False, fp="chrome"):
-    return {"remark": remark, "address": addr, "port": port, "sni": sni_, "host": hhdr, "path": None,
+def host(remark, addr, port=None, sni_=None, hhdr=None, frag=False, tls_=False, fp="chrome", path_=None):
+    return {"remark": remark, "address": addr, "port": port, "sni": sni_, "host": hhdr, "path": path_,
             "security": "tls" if tls_ else "inbound_default", "alpn": "none", "fingerprint": fp,
             "is_disabled": False, "mux_enable": False, "fragment_setting": FRAG if frag else None}
 def cdn_host(name, addr, key):
@@ -631,27 +723,47 @@ def cdn_host(name, addr, key):
     return host(name, addr, cp or None, CDN, CDN, frag=True, tls_=True)
 def HOSTS(key):
     v6 = lambda n, **kw: [host(f"6️⃣ {n} · IPv6", PUB6, **kw)] if PUB6 else []
-    if key == "rv": return [host("⚡ Reality Vision · Main", ADDR)] + v6("Reality Vision")
-    if key == "rx": return [host("🌀 Reality XHTTP", ADDR)] + v6("Reality XHTTP")
-    if key == "rg": return [host("🔷 Reality gRPC", ADDR)]
+    if key == "rv": return [host(f"⚡ Reality Vision · {sni(0)}", ADDR)] + v6("Reality Vision")
+    if key == "rx": return [host(f"🌀 Reality XHTTP · {sni(1)}", ADDR)] + v6("Reality XHTTP")
+    if key == "rg": return [host(f"🔷 Reality gRPC · {sni(2)}", ADDR)]
+    if key == "sp":
+        return [host(f"🎭 Spoof · {d}", ADDR, hhdr=d, path_="/", fp="none") for d in SPOOF_DOMS[:6]]
     if key == "tv": return [host("🔐 TLS Vision", ADDR, sni_=DOMAIN, tls_=True),
                             host("🧩 TLS Vision · Fragment", ADDR, sni_=DOMAIN, frag=True, tls_=True)] + v6("TLS Vision", sni_=DOMAIN, tls_=True)
     if key == "tx":
-        h = [] if PLAN["tx"].get("origin_rule") else [host("🛰 TLS XHTTP", ADDR, sni_=DOMAIN, hhdr=DOMAIN, tls_=True)]
-        return h + ([cdn_host("☁️ CDN XHTTP · Fragment", CDN, "tx")] if CDN else [])
-    if key == "ws": return [cdn_host("☁️ CDN WS · Fragment", CDN, "ws")]
-    if key == "hu": return [cdn_host("☁️ CDN HTTPUpgrade · Fragment", CDN, "hu")]
+        h = [] if (PLAN["tx"].get("origin_rule") or SELF_SIGNED or not DOMAIN) else [host("🛰 TLS XHTTP", ADDR, sni_=DOMAIN, hhdr=DOMAIN, tls_=True)]
+        lbl = "ArvanCDN" if CDN_PROVIDER == "arvan" else "CDN"
+        return h + ([cdn_host(f"☁️ {lbl} XHTTP · Fragment", CDN, "tx")] if CDN else [])
+    if key == "ws":
+        lbl = "ArvanCDN" if CDN_PROVIDER == "arvan" else "CDN"
+        return [cdn_host(f"☁️ {lbl} WS · Fragment", CDN, "ws")]
+    if key == "hu":
+        lbl = "ArvanCDN" if CDN_PROVIDER == "arvan" else "CDN"
+        return [cdn_host(f"☁️ {lbl} HTTPUpgrade · Fragment", CDN, "hu")]
     if key == "hy": return [host("🚄 Hysteria2 · UDP", ADDR, sni_=DOMAIN, tls_=True, fp="none")]
     if key == "pq": return [host("🧬 PQ Sudoku · Beta", ADDR)]
     if key == "ov": return [host("🛡 OpenVPN · UDP", ADDR)]
     if key == "ot": return [host("🛡 OpenVPN · TCP", ADDR)]
     if key == "ss": return [host("🛟 Shadowsocks · Backup", ADDR)]
     return []
-REMARK = {"rv": "reality-vision", "rx": "reality-xhttp", "rg": "reality-grpc", "tv": "tls-vision", "tx": "tls-xhttp",
+REMARK = {"rv": "reality-vision", "rx": "reality-xhttp", "rg": "reality-grpc", "sp": "http-spoof", "tv": "tls-vision", "tx": "tls-xhttp",
           "ws": "cdn-ws", "hu": "cdn-httpupgrade", "hy": "hysteria2", "pq": "pq-sudoku", "ov": "openvpn-udp", "ot": "openvpn-tcp", "ss": "shadowsocks"}
 
 # =========================================================================== apply
 head("Adding")
+RESOLVERS = [x.strip() for x in (A.resolver or "").split(",") if x.strip()]
+if not RESOLVERS and A.national:
+    RESOLVERS = ["178.22.122.100", "185.51.200.2", "78.157.42.100", "10.202.10.202"]
+if RESOLVERS:
+    existing_dns = core_cfg.get("dns") if isinstance(core_cfg.get("dns"), dict) else {}
+    dns_servers = [{"address": RESOLVERS[0], "domains": ["geosite:category-ir"]}] + RESOLVERS
+    if not A.national:
+        dns_servers += ["1.1.1.1", "8.8.8.8"]
+    new_dns = dict(existing_dns)
+    new_dns["servers"] = dns_servers
+    new_dns.setdefault("queryStrategy", "UseIPv4")
+    core_cfg["dns"] = new_dns
+    info(f"DNS resolvers configured in Xray core: {', '.join(RESOLVERS)}")
 bak = ""
 if DB and os.path.exists(DB):
     bak = f"{DB}.bak-pro-{int(time.time())}"; shutil.copy(DB, bak); info("database backup:", bak)
@@ -791,15 +903,19 @@ if not A.no_test and XRAY and SUB:
         time.sleep(3)
         def probe(m):
             name, pt = m
-            for _ in range(2):
-                out = sh(f"curl -s -o /dev/null -m 15 -w '%{{http_code}}:%{{time_total}}' --socks5-hostname 127.0.0.1:{pt} "
-                         "https://www.google.com/generate_204", 20)
-                if out.startswith("204:"):
-                    try:
-                        ms = int(float(out.split(":", 1)[1]) * 1000)
-                    except Exception:
-                        ms = 0
-                    return name, True, ms
+            targets = [("https://www.google.com/generate_204", ("204",), "")]
+            if A.national:
+                targets.append(("https://www.varzesh3.com/", ("200", "301", "302"), " [نت ملی]"))
+            for url, ok_codes, suffix in targets:
+                for _ in range(2):
+                    out = sh(f"curl -sk -o /dev/null -m 12 -w '%{{http_code}}:%{{time_total}}' --socks5-hostname 127.0.0.1:{pt} '{url}'", 18)
+                    code_s, _, t_s = out.partition(":")
+                    if code_s in ok_codes:
+                        try:
+                            ms = int(float(t_s) * 1000)
+                        except Exception:
+                            ms = 0
+                        return name + suffix, True, ms
             return name, False, 99999
         results = []
         try:
@@ -830,12 +946,20 @@ if JSUB:
 ports_txt = ", ".join(f"{PLAN[k]['port']}/{'udp' if k in UDP_ONLY else ('tcp+udp' if k in BOTH else 'tcp')}" for k, _ in added)
 print(f"\n  Open in your cloud firewall (IPv4 + IPv6): {ports_txt}")
 if CDN:
-    print(f"  Cloudflare: {CDN} = proxied (orange) · {DOMAIN} = DNS only (grey) · SSL/TLS = Full")
+    if CDN_PROVIDER == "arvan":
+        print(f"  ArvanCDN: {CDN} = CDN ON (ابر روشن) · SSL/TLS = Full (HTTPS)")
+    else:
+        print(f"  Cloudflare: {CDN} = proxied (orange) · {DOMAIN} = DNS only (grey) · SSL/TLS = Full")
 rules_needed = [(k, PLAN[k]["port"]) for k, _ in added if PLAN[k].get("origin_rule")]
 if rules_needed:
-    print(f"\n  {Y}Cloudflare Origin Rules needed{N} (Rules > Origin Rules > Create):")
-    for k, pt in rules_needed:
-        print(f"    if Hostname = {CDN} AND URI Path starts with {PATHS.get(k, '/')}  →  Destination port = {pt}")
+    if CDN_PROVIDER == "arvan":
+        print(f"\n  {Y}ArvanCDN Origin Port / Rules needed{N} (پنل آروان > شبکه توزیع محتوا > سرورهای اصلی / قوانین صفحه):")
+        for k, pt in rules_needed:
+            print(f"    دامنه {CDN} مسیر {PATHS.get(k, '/')}  →  پورت سرور اصلی (Origin Port) = {pt}  (کلاینت‌ها روی پورت 443 وصل می‌شوند)")
+    else:
+        print(f"\n  {Y}Cloudflare Origin Rules needed{N} (Rules > Origin Rules > Create):")
+        for k, pt in rules_needed:
+            print(f"    if Hostname = {CDN} AND URI Path starts with {PATHS.get(k, '/')}  →  Destination port = {pt}")
 print(f"  {D}existing inbounds ({len(inbs)}) and hosts ({n_hosts_before}) were not changed{N}")
 if bak:
     print(f"\n  backup: {bak}\n")

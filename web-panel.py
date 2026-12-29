@@ -151,9 +151,12 @@ HTML = """<!DOCTYPE html>
   <header>
     <div>
       <h1>Void Pro-Config</h1>
-      <div class="sub">وب‌پنل مدیریت کانفیگ‌های حرفه‌ای برای PasarGuard</div>
+      <div class="sub">وب‌پنل مدیریت کانفیگ‌های حرفه‌ای و نت ملی (ArvanCDN + Spoofing) برای PasarGuard</div>
     </div>
-    <button class="btn secondary" onclick="scanPorts()">اسکن ۲۰ پورت آزاد</button>
+    <div class="row">
+      <button class="btn secondary" onclick="applyNationalPreset()">🇮🇷 پیش‌تنظیم نت ملی (Arvan + Spoof)</button>
+      <button class="btn secondary" onclick="scanPorts()">اسکن ۲۰ پورت آزاد</button>
+    </div>
   </header>
 
   <div class="card">
@@ -172,33 +175,67 @@ HTML = """<!DOCTYPE html>
         <input id="domain" type="text" placeholder="direct.example.com">
       </div>
       <div>
-        <label>دامنه‌ی CDN (ابر نارنجی)</label>
-        <input id="cdn" type="text" placeholder="cdn.example.com">
+        <label>دامنه‌ی CDN (ArvanCDN یا Cloudflare)</label>
+        <input id="cdn" type="text" placeholder="arvan.example.com / cdn.example.com">
       </div>
       <div>
         <label>نام کاربری جدید (اختیاری)</label>
         <input id="email" type="text" placeholder="pro-user">
       </div>
       <div>
-        <label>تعداد آی‌پی تمیز کلادفلر</label>
+        <label>تعداد آی‌پی تمیز (Arvan / CF)</label>
         <input id="clean" type="number" min="0" max="30" value="20">
       </div>
     </div>
   </div>
 
   <div class="card">
-    <h2>۲. انتخاب کانفیگ‌ها</h2>
+    <h2>۲. تنظیمات نت ملی، SNI/Host Spoofing و ریسالور (DNS)</h2>
+    <div style="margin-bottom: 12px;">
+      <label class="chip">
+        <input id="national" type="checkbox">
+        فعال‌سازی حالت نت ملی (پشتیبانی از ArvanCDN، گواهی Origin خودکار، ریسالور داخلی و تست نت ملی)
+      </label>
+    </div>
+    <div class="grid">
+      <div>
+        <label>دامنه‌های Spoofing برای SNI و HTTP Host (جداشده با کاما)</label>
+        <input id="sni" type="text" placeholder="snapp.ir,www.varzesh3.com,www.digikala.com,www.aparat.com">
+        <div class="chips" style="margin-top: 8px;">
+          <span class="chip" onclick="addSni('snapp.ir')">+ snapp.ir</span>
+          <span class="chip" onclick="addSni('app.snapp.taxi')">+ app.snapp.taxi</span>
+          <span class="chip" onclick="addSni('www.varzesh3.com')">+ varzesh3.com</span>
+          <span class="chip" onclick="addSni('www.digikala.com')">+ digikala.com</span>
+          <span class="chip" onclick="addSni('www.aparat.com')">+ aparat.com</span>
+          <span class="chip" onclick="addSni('divar.ir')">+ divar.ir</span>
+        </div>
+      </div>
+      <div>
+        <label>ریسالورهای DNS (جداشده با کاما)</label>
+        <input id="resolver" type="text" placeholder="178.22.122.100,185.51.200.2,78.157.42.100,10.202.10.202">
+        <div class="chips" style="margin-top: 8px;">
+          <span class="chip" onclick="setResolver('178.22.122.100,185.51.200.2')">شکن (Shecan)</span>
+          <span class="chip" onclick="setResolver('78.157.42.100,78.157.42.101')">الکترو (Electro)</span>
+          <span class="chip" onclick="setResolver('10.202.10.10,10.202.10.11')">رادار (Radar)</span>
+          <span class="chip" onclick="setResolver('178.22.122.100,185.51.200.2,78.157.42.100,10.202.10.202')">ترکیبی نت ملی</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>۳. انتخاب کانفیگ‌ها</h2>
     <div class="chips" id="cfg-list">
       <label class="chip"><input type="checkbox" value="rv" checked> Reality Vision</label>
       <label class="chip"><input type="checkbox" value="rx" checked> Reality XHTTP</label>
       <label class="chip"><input type="checkbox" value="rg" checked> Reality gRPC</label>
+      <label class="chip"><input type="checkbox" value="sp"> 🎭 HTTP Spoof (Snapp/Varzesh3)</label>
       <label class="chip"><input type="checkbox" value="tv" checked> TLS Vision</label>
-      <label class="chip"><input type="checkbox" value="tx" checked> TLS XHTTP</label>
-      <label class="chip"><input type="checkbox" value="ws" checked> CDN WS</label>
+      <label class="chip"><input type="checkbox" value="tx" checked> TLS/CDN XHTTP</label>
+      <label class="chip"><input type="checkbox" value="ws" checked> CDN WS (Arvan/CF)</label>
       <label class="chip"><input type="checkbox" value="hu" checked> CDN HTTPUpgrade</label>
       <label class="chip"><input type="checkbox" value="hy" checked> Hysteria2</label>
       <label class="chip"><input type="checkbox" value="pq" checked> PQ Sudoku</label>
-      <label class="chip"><input type="checkbox" value="ss"> Shadowsocks-2022</label>
     </div>
     <div id="ports-box" class="ports"></div>
   </div>
@@ -215,6 +252,29 @@ HTML = """<!DOCTYPE html>
 
 <script>
 let timer = null;
+
+function addSni(dom) {
+  const el = document.getElementById('sni');
+  const parts = el.value.split(',').map(s => s.trim()).filter(Boolean);
+  if (!parts.includes(dom)) parts.push(dom);
+  el.value = parts.join(',');
+}
+
+function setResolver(val) {
+  document.getElementById('resolver').value = val;
+}
+
+function applyNationalPreset() {
+  document.getElementById('national').checked = true;
+  document.getElementById('sni').value = 'snapp.ir,www.varzesh3.com,www.digikala.com,www.aparat.com';
+  document.getElementById('resolver').value = '178.22.122.100,185.51.200.2,78.157.42.100,10.202.10.202';
+  document.getElementById('clean').value = '10';
+  const keep = new Set(['rv', 'rx', 'sp', 'ws', 'hu', 'tx']);
+  document.querySelectorAll('#cfg-list input').forEach(el => { el.checked = keep.has(el.value); });
+  const st = document.getElementById('status');
+  st.textContent = 'پیش‌تنظیم نت ملی فعال شد (ArvanCDN + Spoofing Snapp/Varzesh3 + Resolver)';
+  st.className = 'status ok';
+}
 
 async function scanPorts() {
   const box = document.getElementById('ports-box');
@@ -234,6 +294,9 @@ async function startInstall(dryRun = false) {
     cdn: document.getElementById('cdn').value.trim(),
     email: document.getElementById('email').value.trim(),
     clean: document.getElementById('clean').value.trim(),
+    sni: document.getElementById('sni').value.trim(),
+    resolver: document.getElementById('resolver').value.trim(),
+    national: document.getElementById('national').checked,
     configs,
     dry_run: dryRun
   };
@@ -306,10 +369,12 @@ class Handler(BaseHTTPRequestHandler):
         ln = int(self.headers.get("Content-Length", "0"))
         data = json.loads(self.rfile.read(ln).decode("utf-8") or "{}")
         args = ["--ports", "auto"]
-        for k in ("panel", "token", "domain", "cdn", "email", "clean", "configs"):
+        for k in ("panel", "token", "domain", "cdn", "email", "clean", "configs", "sni", "resolver"):
             v = str(data.get(k, "")).strip()
             if v:
                 args += [f"--{k}", v]
+        if data.get("national"):
+            args.append("--national")
         if data.get("dry_run"):
             args.append("--dry-run")
         started = run_installer(args)
