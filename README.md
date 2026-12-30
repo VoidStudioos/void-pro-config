@@ -1,24 +1,33 @@
-# void-pro-config
+# Void Pro-Config
+
+[![CI](https://github.com/VoidStudioos/void-pro-config/actions/workflows/ci.yml/badge.svg)](https://github.com/VoidStudioos/void-pro-config/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 <div dir="rtl">
 
-نسخه‌ی شخصی‌سازی‌شده‌ی `pro-config` برای **پنل پاسارگارد (PasarGuard)** به‌همراه پشتیبانی از **Rebecca** و **3x-ui**، شامل:
+ابزار نصب خودکار و افزایشی (**Add-only**) کانفیگ‌های حرفه‌ای، ضدفیلتر و **نت ملی** برای پنل‌های **PasarGuard**، **Rebecca** و **3x-ui** به‌همراه **وب‌پنل فارسی**.
 
-- **نصب افزایشی (Add-only):** هیچ اینباند، هاست، گروه یا کاربری از قبل حذف یا ویرایش نمی‌شود.
-- **اسکن خودکار ۲۰ پورت آزاد بدون تداخل:** قبل از ساخت اینباندها، پورت‌های TCP و UDP سرور و پنل بررسی می‌شوند و ۲۰ پورت آزاد به‌عنوان مخزن جایگزین انتخاب می‌شوند.
-- **بنچمارک و معرفی بهترین کانفیگ سرور:** پس از نصب، تمامی کانفیگ‌ها با Xray محلی تست شده و بر اساس زمان پاسخ (`ms`) مرتب می‌شوند تا بهترین گزینه برای سرور مشخص شود.
-- **پشتیبانی کامل از نت ملی (`--national`):** تشخیص خودکار **ArvanCDN** + آی‌پی‌های تمیز آروان ([arvan-ips.txt](arvan-ips.txt))، ساخت گواهی Origin خودکار در شرایط عدم دسترسی به Let's Encrypt، کانفیگ **HTTP Host / REALITY SNI Spoofing** (`snapp.ir`، `varzesh3.com`، `digikala.com`، `aparat.com`) و تنظیم خودکار **DNS Resolver** داخلی در هسته‌ی Xray (راهنمای کامل: [NATIONAL-NET.md](NATIONAL-NET.md)).
-- **وب‌پنل فارسی و RTL (`web-panel.py`):** رابط وب سبک و بدون نیاز به هیچ پکیج اضافی (فقط پایتون ۳ استاندارد) با دکمه‌ی یک‌کلیکی پیش‌تنظیم نت ملی، اسکن ۲۰ پورت آزاد، انتخاب کانفیگ‌ها و نمایش زنده‌ی خروجی.
+### ویژگی‌های کلیدی
+- **کاملاً افزایشی (بدون تداخل):** هیچ اینباند، هاست، گروه، سرویس یا کاربری از قبل حذف یا ویرایش نمی‌شود؛ یک گروه و کاربر جدید اختصاصی ساخته می‌شود.
+- **اسکن خودکار ۲۰ پورت آزاد بدون تداخل:** تمام پورت‌های TCP و UDP سرور و پنل بررسی می‌شوند و ۲۰ پورت کاملاً آزاد برای جایگزینی بدون تداخل انتخاب می‌شوند.
+- **پشتیبانی بومی از نت ملی (`--national`):**
+  - تشخیص خودکار **ArvanCDN** + تست آی‌پی‌های تمیز آروان ([`arvan-ips.txt`](arvan-ips.txt)) و صدور خودکار گواهی ۱۰ ساله‌ی Origin در صورت عدم دسترسی به Let's Encrypt.
+  - کانفیگ اختصاصی **SNI و HTTP Host Spoofing** با دامنه‌های ایرانی (`snapp.ir`، `www.varzesh3.com`، `www.digikala.com`، `www.aparat.com` و دامنه‌های دلخواه).
+  - تزریق خودکار **DNS Resolver** داخلی (شکن، الکترو، رادار یا لیست دلخواه) در هسته‌ی Xray پاسارگارد.
+- **تست اتصال و بنچمارک بهترین کانفیگ (`★ BEST`):** پس از ساخت، همه‌ی کانفیگ‌ها با Xray محلی تست می‌شوند، پینگ/تأخیر (`ms`) اندازه‌گیری شده و بهترین کانفیگ سرور معرفی می‌شود.
+- **وب‌پنل فارسی و RTL ([`web-panel.py`](web-panel.py)):** بدون نیاز به نصب هیچ پکیج اضافی (`stdlib` پایتون ۳)، با دکمه‌ی یک‌کلیکی پیش‌تنظیم نت ملی، اسکن زنده پورت‌ها و نمایش لحظه‌ای لاگ نصب.
 
-| پنل | اسکریپت | توضیح |
+| پنل | اسکریپت | قابلیت‌ها |
 |---|---|---|
-| **PasarGuard** | `install-pasarguard.sh` | پشتیبانی از `core/config`، گروه‌ها، اسکن ۲۰ پورت آزاد و بنچمارک |
-| **Rebecca** | `install-rebecca.sh` | شامل OpenVPN |
-| **3x-ui** نسخه‌ی 3.x | `install-3xui.sh` | پشتیبانی از API Token و FinalMask |
+| **PasarGuard** | [`install-pasarguard.sh`](install-pasarguard.sh) | مدیریت `core/config` و گروه‌ها، نت ملی (ArvanCDN + Spoofing + Resolver)، اسکن ۲۰ پورت آزاد و بنچمارک |
+| **Rebecca** | [`install-rebecca.sh`](install-rebecca.sh) | REALITY، TLS، CDN، Hysteria2، PQ Sudoku و OpenVPN |
+| **3x-ui** (نسخه‌ی 3.x) | [`install-3xui.sh`](install-3xui.sh) | پشتیبانی از API Token، FinalMask، آی‌پی تمیز و Shadowsocks-2022 |
 
-## نصب تک‌خطی (پاسارگارد)
+---
 
-روی سرور پنل، با کاربر `root`:
+## ۱. نصب تک‌خطی روی سرور پاسارگارد (حالت عادی / بین‌الملل)
+
+روی سرور پنل با دسترسی `root` اجرا کنید:
 
 </div>
 
@@ -28,77 +37,109 @@ bash <(curl -Ls https://raw.githubusercontent.com/VoidStudioos/void-pro-config/m
 
 <div dir="rtl">
 
-یا با تشخیص خودکار پنل:
-
-</div>
-
-```bash
-bash <(curl -Ls https://raw.githubusercontent.com/VoidStudioos/void-pro-config/main/install.sh)
-```
-
-<div dir="rtl">
-
-### اجرای بدون سؤال (Non-interactive)
+اجرای بدون سؤال (Non-interactive):
 
 </div>
 
 ```bash
 bash <(curl -Ls https://raw.githubusercontent.com/VoidStudioos/void-pro-config/main/install.sh) \
-  --panel-type pasarguard --yes --token <ADMIN_TOKEN> --domain my.example.com --cdn cdn.example.com --configs all --clean 20
+  --panel-type pasarguard \
+  --yes \
+  --token <ADMIN_TOKEN> \
+  --domain direct.example.com \
+  --cdn cdn.example.com \
+  --configs all \
+  --clean 20
 ```
-
-| گزینه | توضیح |
-|---|---|
-| `--panel-type` | `pasarguard` (یا `pg`)، `rebecca` یا `3x-ui` |
-| `--national` | فعال‌سازی حالت نت ملی (ArvanCDN، گواهی Origin خودکار، SNI ایرانی، ریسالور داخلی و تست نت ملی) |
-| `--sni` | لیست دامنه‌های Spoofing برای REALITY و HTTP Host (مثلاً `snapp.ir,www.varzesh3.com`) |
-| `--resolver` | لیست DNS Resolver برای هسته‌ی Xray (مثلاً `178.22.122.100,185.51.200.2,78.157.42.100`) |
-| `--configs` | `all` یا لیست جداشده با کاما: `rv,rx,rg,sp,tv,tx,ws,hu,hy,pq` |
-| `--clean N` | تعداد کانفیگ‌های آی‌پی تمیز Cloudflare (بین ۰ تا ۳۰) |
-| `--ports auto\|ask` | رفتار در صورت تداخل پورت |
-| `--email E` | نام کاربری جدید |
-| `--dry-run` | نمایش برنامه بدون اعمال تغییر |
-| `--no-bbr`, `--no-test` | رد کردن فعال‌سازی BBR یا تست اتصال |
 
 <div dir="rtl">
 
-## وب‌پنل فارسی (`web-panel.py`)
+---
+
+## ۲. نصب ویژه نت ملی (ArvanCDN + Spoofing + DNS Resolver)
+
+مناسب شرایط محدودیت بین‌الملل، تانل ایران/خارج و عبور از شبکه ملی اطلاعات (راهنمای کامل در [`NATIONAL-NET.md`](NATIONAL-NET.md)):
+
+</div>
+
+```bash
+bash <(curl -Ls https://raw.githubusercontent.com/VoidStudioos/void-pro-config/main/install.sh) \
+  --panel-type pasarguard \
+  --yes \
+  --national \
+  --token <ADMIN_TOKEN> \
+  --cdn arvan.example.com \
+  --sni snapp.ir,www.varzesh3.com,www.digikala.com,www.aparat.com \
+  --resolver 178.22.122.100,185.51.200.2,78.157.42.100,10.202.10.202 \
+  --configs rv,rx,sp,ws,hu,tx \
+  --clean 10
+```
+
+<div dir="rtl">
+
+---
+
+## ۳. اجرای وب‌پنل فارسی (`web-panel.py`)
 
 </div>
 
 ```bash
 git clone https://github.com/VoidStudioos/void-pro-config.git
 cd void-pro-config
-python3 web-panel.py --host 0.0.0.0 --port 8095
+python3 web-panel.py --host 127.0.0.1 --port 8095
 ```
 
 <div dir="rtl">
 
-سپس در مرورگر آدرس `http://SERVER_IP:8095` را باز کنید (برای امنیت بیشتر پیشنهاد می‌شود از `--host 127.0.0.1` با SSH tunnel استفاده کنید).
+- برای دسترسی امن، از SSH Tunnel استفاده کنید (`ssh -L 8095:127.0.0.1:8095 root@SERVER_IP`) و در مرورگر خود `http://127.0.0.1:8095` را باز کنید.
+- در بالای وب‌پنل با زدن دکمه‌ی **«🇮🇷 پیش‌تنظیم نت ملی (Arvan + Spoof)»** همه‌ی مقادیر نت ملی به‌طور خودکار پر می‌شوند.
 
-## کانفیگ‌های پشتیبانی‌شده
+---
+
+## ۴. راهنمای سوییچ‌ها (CLI Options)
+
+| گزینه | توضیح |
+|---|---|
+| `--panel-type` | انتخاب پنل: `pasarguard` (یا `pg`)، `rebecca` یا `3x-ui` (پیش‌فرض: تشخیص خودکار) |
+| `--national` | فعال‌سازی حالت نت ملی (ArvanCDN، گواهی Origin خودکار، SNI ایرانی، ریسالور داخلی و تست نت ملی) |
+| `--sni` | دامنه‌های Spoofing برای REALITY و HTTP Host (مثلاً `snapp.ir,www.varzesh3.com`) |
+| `--resolver` | لیست DNS Resolver برای هسته‌ی Xray (مثلاً `178.22.122.100,185.51.200.2,78.157.42.100`) |
+| `--domain` | دامنه‌ی مستقیم سرور (DNS-only / ابر خاکستری) |
+| `--cdn` | دامنه‌ی پشت ArvanCDN یا Cloudflare (ابر روشن) |
+| `--configs` | `all` یا لیست جداشده با کاما: `rv,rx,rg,sp,tv,tx,ws,hu,hy,pq` |
+| `--clean N` | تعداد آی‌پی‌های تمیز ArvanCDN یا Cloudflare (بین `0` تا `30`) |
+| `--ports auto\|ask` | رفتار در صورت پر بودن پورت (`auto` از مخزن ۲۰ پورت آزاد انتخاب می‌کند) |
+| `--email E` | نام کاربری جدیدی که در پنل ساخته می‌شود |
+| `--dry-run` | نمایش پلن و پورت‌ها بدون اعمال هیچ تغییری در پنل |
+| `--no-bbr` / `--no-test` | رد کردن فعال‌سازی BBR یا رد کردن تست اتصال پایانی |
+
+---
+
+## ۵. جدول کانفیگ‌های پشتیبانی‌شده
 
 | کانفیگ | کد | توضیح |
 |---|---|---|
-| ⚡ Reality Vision | `rv` | اصلی؛ سریع‌ترین و مخفی‌ترین |
-| 🌀 Reality XHTTP | `rx` | REALITY روی XHTTP با پدینگ |
-| 🔷 Reality gRPC | `rg` | REALITY روی gRPC |
-| 🎭 HTTP Spoof | `sp` | جعل هدر HTTP Host (`snapp.ir`, `varzesh3.com`, ...) ویژه نت ملی |
-| 🔐 TLS Vision | `tv` | با گواهی واقعی + Fragment و IPv6 |
-| 🛰 TLS XHTTP | `tx` | مستقیم و از طریق CDN |
-| 🌐 CDN WS | `ws` | از طریق Cloudflare + آی‌پی‌های تمیز |
-| 🔗 CDN HTTPUpgrade | `hu` | از طریق Cloudflare |
-| 🚄 Hysteria2 | `hy` | روی UDP/QUIC با FinalMask Salamander |
-| 🧬 PQ Sudoku | `pq` | VLESS پست‌کوانتومی با FinalMask Sudoku |
-| 🛟 Shadowsocks-2022 | `ss` | پشتیبان |
+| ⚡ Reality Vision | `rv` | سریع‌ترین و مخفی‌ترین کانفیگ اصلی (پشتیبانی از SNI بین‌المللی و ایرانی) |
+| 🌀 Reality XHTTP | `rx` | REALITY روی XHTTP با Padding تصادفی |
+| 🔷 Reality gRPC | `rg` | REALITY روی gRPC (`multiMode`) |
+| 🎭 HTTP Spoof | `sp` | جعل هدر HTTP Host (`snapp.ir`، `varzesh3.com` و ...) روی TCP ویژه نت ملی |
+| 🔐 TLS Vision | `tv` | گواهی معتبر + نسخه‌های Fragment و IPv6 |
+| 🛰 TLS / CDN XHTTP | `tx` | قابل استفاده به‌صورت مستقیم و پشت ArvanCDN / Cloudflare |
+| 🌐 CDN WebSocket | `ws` | پشت ArvanCDN یا Cloudflare + Fragment + آی‌پی‌های تمیز |
+| 🔗 CDN HTTPUpgrade | `hu` | پشت ArvanCDN یا Cloudflare + Fragment |
+| 🚄 Hysteria2 | `hy` | بر بستر UDP/QUIC با FinalMask Salamander |
+| 🧬 PQ Sudoku | `pq` | VLESS پساکوانتومی (`ML-KEM-768`) با FinalMask Sudoku (نیازمند Xray 26) |
+| 🛟 Shadowsocks-2022 | `ss` | پروتکل پشتیبان (مخصوص پنل `3x-ui`) |
+
+---
 
 ## نیازمندی‌ها
+- سیستم‌عامل Ubuntu یا Debian با `python3`، `curl`، `openssl` و `iproute2` (`ss`).
+- هسته‌ی **Xray-core 26.x** برای قابلیت‌های FinalMask، Hysteria2 و PQ Sudoku.
+- باز کردن پورت‌های اعلام‌شده در پایان نصب در فایروال دیتاسنتر/کلاد (TCP و برای Hysteria2 پروتکل UDP).
 
-- Ubuntu یا Debian با `python3`، `curl`، `openssl` و `ss`.
-- Xray-core نسخه‌ی **26.x** برای FinalMask، Hysteria2 و Sudoku.
-- باز کردن پورت‌های گزارش‌شده در پایان نصب در فایروال کلاد (IPv4 و IPv6، و UDP برای Hysteria2).
+## مجوز (License)
 
-## License
+منتشرشده تحت مجوز [MIT](LICENSE).
 
-MIT
 </div>

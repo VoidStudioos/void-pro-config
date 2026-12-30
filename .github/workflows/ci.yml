@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  lint-and-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check LF line endings (no CRLF in scripts)
+        run: |
+          python3 - <<'PY'
+          import pathlib, sys
+          bad = []
+          for p in pathlib.Path('.').glob('*'):
+              if p.suffix in {'.sh', '.py', '.txt', '.md'}:
+                  if b'\r\n' in p.read_bytes():
+                      bad.append(str(p))
+          if bad:
+              print("CRLF detected in:", bad)
+              sys.exit(1)
+          print("All text/script files use clean LF line endings.")
+          PY
+
+      - name: Check Bash syntax
+        run: |
+          for f in install.sh install-pasarguard.sh install-rebecca.sh install-3xui.sh diag-3xui.sh; do
+            bash -n "$f"
+            echo "Bash syntax OK: $f"
+          done
+
+      - name: Check Python syntax (web-panel.py & embedded installers)
+        run: |
+          python3 - <<'PY'
+          import ast, pathlib, re
+
+          ast.parse(pathlib.Path('web-panel.py').read_text(encoding='utf-8'), filename='web-panel.py')
+          print("Python syntax OK: web-panel.py")
+
+          for name in ('install-pasarguard.sh', 'install-rebecca.sh', 'install-3xui.sh'):
+              txt = pathlib.Path(name).read_text(encoding='utf-8')
+              m = re.search(r"<<'PYEOF'\n(.*?)\nPYEOF", txt, re.S)
+              assert m, f"PYEOF block missing in {name}"
+              ast.parse(m.group(1), filename=f"{name}[PYEOF]")
+              print(f"Embedded Python syntax OK: {name}")
+          PY

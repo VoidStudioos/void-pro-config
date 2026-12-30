@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Read-only diagnostic for pro-config <-> 3x-ui API problems.
 # Changes nothing. The token is never printed. Paste the output back.
-#   bash <(curl -Ls https://raw.githubusercontent.com/pdnczone/pro-config/main/diag-3xui.sh)
+#   bash <(curl -Ls https://raw.githubusercontent.com/VoidStudioos/void-pro-config/main/diag-3xui.sh)
 set -u
 strip() { sed -r 's/\x1b\[[0-9;]*m//g'; }
 echo "== x-ui =="; command -v x-ui >/dev/null && echo "x-ui found" || echo "x-ui NOT found"

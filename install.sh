@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  pro-config  —  https://github.com/pdnczone/pro-config
+#  void-pro-config  —  https://github.com/VoidStudioos/void-pro-config
 #
 #  One link for every supported panel. It looks at this server, finds which
 #  panel is installed (PasarGuard, Rebecca, or 3x-ui) and runs the matching installer with
 #  all the arguments you gave.
 #
-#    bash <(curl -Ls https://raw.githubusercontent.com/pdnczone/pro-config/main/install.sh)
+#    bash <(curl -Ls https://raw.githubusercontent.com/VoidStudioos/void-pro-config/main/install.sh)
 #
 #  Options (everything else is passed on to the panel installer):
 #    --panel-type pasarguard|rebecca|3x-ui   skip the detection (or pick one when multiple are installed)

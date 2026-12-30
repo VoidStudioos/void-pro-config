@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  pro-config for Rebecca  —  https://github.com/pdnczone/pro-config
+#  void-pro-config for Rebecca  —  https://github.com/VoidStudioos/void-pro-config
 #
 #  Adds a professional, censorship-resistant set of configs to an EXISTING
 #  Rebecca panel (https://github.com/rebeccapanel/Rebecca): REALITY (Vision /
@@ -17,7 +17,7 @@
 #  that service. Your existing users do not get any new links.
 #
 #  Install (run on the Rebecca panel server, as root):
-#    bash <(curl -Ls https://raw.githubusercontent.com/pdnczone/pro-config/main/install.sh)   # detects the panel; or install-rebecca.sh directly
+#    bash <(curl -Ls https://raw.githubusercontent.com/VoidStudioos/void-pro-config/main/install.sh)   # detects the panel; or install-rebecca.sh directly
 #
 #  Non-interactive:
 #    bash install-rebecca.sh --yes --token <ADMIN_TOKEN> --domain my.example.com \
@@ -40,7 +40,7 @@
 set -euo pipefail
 [ "$(id -u)" = "0" ] || { echo "Please run as root (sudo -i)."; exit 1; }
 for b in python3 curl openssl ss; do command -v "$b" >/dev/null || { echo "Missing: $b  (apt install -y $b)"; exit 1; }; done
-REPO_RAW="https://raw.githubusercontent.com/pdnczone/pro-config/main"
+REPO_RAW="https://raw.githubusercontent.com/VoidStudioos/void-pro-config/main"
 TMPPY=$(mktemp /tmp/rb-pro.XXXXXX.py)
 trap 'rm -f "$TMPPY"' EXIT
 cat > "$TMPPY" <<'PYEOF'

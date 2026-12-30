@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  pro-config for PasarGuard  —  https://github.com/pdnczone/pro-config
+#  void-pro-config for PasarGuard  —  https://github.com/VoidStudioos/void-pro-config
 #
 #  Adds a professional, censorship-resistant set of configs to an EXISTING
 #  PasarGuard panel (https://github.com/PasarGuard/panel): REALITY (Vision /
@@ -17,7 +17,7 @@
 #  that service. Your existing users do not get any new links.
 #
 #  Install (run on the PasarGuard panel server, as root):
-#    bash <(curl -Ls https://raw.githubusercontent.com/pdnczone/pro-config/main/install.sh)   # detects the panel; or install-pasarguard.sh directly
+#    bash <(curl -Ls https://raw.githubusercontent.com/VoidStudioos/void-pro-config/main/install.sh)   # detects the panel; or install-pasarguard.sh directly
 #
 #  Non-interactive:
 #    bash install-pasarguard.sh --yes --token <ADMIN_TOKEN> --domain my.example.com \

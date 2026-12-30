@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  pro-config  —  https://github.com/pdnczone/pro-config
+#  void-pro-config  —  https://github.com/VoidStudioos/void-pro-config
 #
 #  Adds a professional, censorship-resistant set of configs to an EXISTING
 #  3x-ui panel: REALITY (Vision / XHTTP / gRPC), TLS (Vision / XHTTP),
@@ -11,7 +11,7 @@
 #  ADD-ONLY: never deletes or edits your existing inbounds, clients or hosts.
 #
 #  Install:
-#    bash <(curl -Ls https://raw.githubusercontent.com/pdnczone/pro-config/main/install.sh)   # detects the panel; or install-3xui.sh directly
+#    bash <(curl -Ls https://raw.githubusercontent.com/VoidStudioos/void-pro-config/main/install.sh)   # detects the panel; or install-3xui.sh directly
 #
 #  Non-interactive:
 #    bash install.sh --yes --domain my.example.com --cdn cdn.example.com \
@@ -29,7 +29,7 @@
 set -euo pipefail
 [ "$(id -u)" = "0" ] || { echo "Please run as root (sudo -i)."; exit 1; }
 for b in python3 curl openssl ss; do command -v "$b" >/dev/null || { echo "Missing: $b  (apt install -y $b)"; exit 1; }; done
-REPO_RAW="https://raw.githubusercontent.com/pdnczone/pro-config/main"
+REPO_RAW="https://raw.githubusercontent.com/VoidStudioos/void-pro-config/main"
 TMPPY=$(mktemp /tmp/xui-pro.XXXXXX.py)
 trap 'rm -f "$TMPPY"' EXIT
 cat > "$TMPPY" <<'PYEOF'
