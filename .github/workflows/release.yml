@@ -1,0 +1,29 @@
+name: Release
+
+on:
+  push:
+    tags: [ "v*" ]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Package release archives
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          mkdir -p dist "staging/void-pro-config-${TAG}"
+          cp install.sh install-pasarguard.sh install-rebecca.sh install-3xui.sh diag-3xui.sh \
+             web-panel.py arvan-ips.txt clean-ips.txt README.md NATIONAL-NET.md CHANGELOG.md LICENSE \
+             "staging/void-pro-config-${TAG}/"
+          tar -czf "dist/void-pro-config-${TAG}.tar.gz" -C staging "void-pro-config-${TAG}"
+          (cd staging && zip -r "../dist/void-pro-config-${TAG}.zip" "void-pro-config-${TAG}")
+          (cd dist && sha256sum * > SHA256SUMS.txt)
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: dist/*
