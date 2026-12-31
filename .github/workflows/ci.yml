@@ -33,18 +33,22 @@ jobs:
             echo "Bash syntax OK: $f"
           done
 
-      - name: Check Python syntax (web-panel.py & embedded installers)
+      - name: Check Python syntax & config-gen smoke test
         run: |
           python3 - <<'PY'
           import ast, pathlib, re
 
-          ast.parse(pathlib.Path('web-panel.py').read_text(encoding='utf-8'), filename='web-panel.py')
-          print("Python syntax OK: web-panel.py")
+          for pyf in ('web-panel.py', 'config-gen.py'):
+              ast.parse(pathlib.Path(pyf).read_text(encoding='utf-8'), filename=pyf)
+              print(f"Python syntax OK: {pyf}")
 
           for name in ('install-pasarguard.sh', 'install-rebecca.sh', 'install-3xui.sh'):
               txt = pathlib.Path(name).read_text(encoding='utf-8')
               m = re.search(r"<<'PYEOF'\n(.*?)\nPYEOF", txt, re.S)
               assert m, f"PYEOF block missing in {name}"
-              ast.parse(m.group(1), filename=f"{name}[PYEOF]")
+              ast.parse(m.group(1), filename=name)
               print(f"Embedded Python syntax OK: {name}")
           PY
+          python3 config-gen.py --mode national --address arvan.example.com --sni snapp.ir,www.varzesh3.com --clean 2 > /dev/null
+          python3 config-gen.py --mode national --address arvan.example.com --json > /dev/null
+          echo "config-gen.py smoke tests OK"

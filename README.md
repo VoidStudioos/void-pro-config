@@ -1,13 +1,18 @@
-# Void Pro-Config
+# Void Pro-Config & Config-Gen
 
 [![CI](https://github.com/VoidStudioos/void-pro-config/actions/workflows/ci.yml/badge.svg)](https://github.com/VoidStudioos/void-pro-config/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 <div dir="rtl">
 
-ابزار نصب خودکار و افزایشی (**Add-only**) کانفیگ‌های حرفه‌ای، ضدفیلتر و **نت ملی** برای پنل‌های **PasarGuard**، **Rebecca** و **3x-ui** به‌همراه **وب‌پنل فارسی**.
+> این مخزن نسخه‌ی یکپارچه و ادغام‌شده‌ی **`void-pro-config`** و **`void-config-gen`** است.
 
-### ویژگی‌های کلیدی
+ابزار نصب خودکار و افزایشی (**Add-only**) + **کانفیگ‌ساز مستقل (`config-gen.py`)** برای کانفیگ‌های حرفه‌ای، ضدفیلتر و **نت ملی** روی پنل‌های **PasarGuard**، **Rebecca** و **3x-ui** به‌همراه **وب‌پنل فارسی**.
+
+### این پروژه چه مشکلی را حل می‌کند؟
+ساخت دستی ده‌ها اینباند، پیدا کردن پورت‌های آزاد بدون تداخل، تنظیم ArvanCDN، جعل SNI/Host برای نت ملی و تست تک‌تک کانفیگ‌ها روی سرور زمان‌بر و مستعد خطاست. این ابزار تمام این مراحل را به‌صورت افزایشی (بدون دست‌زدن به کانفیگ‌ها و کاربران قبلی) انجام می‌دهد و بهترین کانفیگ سرور را با بنچمارک مشخص می‌کند.
+
+### امکانات پیاده‌سازی‌شده
 - **کاملاً افزایشی (بدون تداخل):** هیچ اینباند، هاست، گروه، سرویس یا کاربری از قبل حذف یا ویرایش نمی‌شود؛ یک گروه و کاربر جدید اختصاصی ساخته می‌شود.
 - **اسکن خودکار ۲۰ پورت آزاد بدون تداخل:** تمام پورت‌های TCP و UDP سرور و پنل بررسی می‌شوند و ۲۰ پورت کاملاً آزاد برای جایگزینی بدون تداخل انتخاب می‌شوند.
 - **پشتیبانی بومی از نت ملی (`--national`):**
@@ -15,7 +20,8 @@
   - کانفیگ اختصاصی **SNI و HTTP Host Spoofing** با دامنه‌های ایرانی (`snapp.ir`، `www.varzesh3.com`، `www.digikala.com`، `www.aparat.com` و دامنه‌های دلخواه).
   - تزریق خودکار **DNS Resolver** داخلی (شکن، الکترو، رادار یا لیست دلخواه) در هسته‌ی Xray پاسارگارد.
 - **تست اتصال و بنچمارک بهترین کانفیگ (`★ BEST`):** پس از ساخت، همه‌ی کانفیگ‌ها با Xray محلی تست می‌شوند، پینگ/تأخیر (`ms`) اندازه‌گیری شده و بهترین کانفیگ سرور معرفی می‌شود.
-- **وب‌پنل فارسی و RTL ([`web-panel.py`](web-panel.py)):** بدون نیاز به نصب هیچ پکیج اضافی (`stdlib` پایتون ۳)، با دکمه‌ی یک‌کلیکی پیش‌تنظیم نت ملی، اسکن زنده پورت‌ها و نمایش لحظه‌ای لاگ نصب.
+- **کانفیگ‌ساز مستقل ([`config-gen.py`](config-gen.py)):** تولید مستقیم لینک‌های `vless://` / `hy2://` و فایل‌های کامل `Xray-core JSON` (با Fragment، DNS Resolver داخلی، آی‌پی تمیز ArvanCDN/CF و HTTP/SNI Spoofing) بدون نیاز به اتصال به پنل.
+- **وب‌پنل فارسی و RTL ([`web-panel.py`](web-panel.py)):** بدون نیاز به نصب هیچ پکیج اضافی (`stdlib` پایتون ۳)، دارای دو تب: **نصب روی پنل پاسارگارد** و **کانفیگ‌ساز مستقل (Void Config-Gen)** با دکمه‌ی یک‌کلیکی پیش‌تنظیم نت ملی، اسکن زنده پورت‌ها و نمایش لحظه‌ای لاگ نصب.
 
 | پنل | اسکریپت | قابلیت‌ها |
 |---|---|---|
@@ -96,7 +102,26 @@ python3 web-panel.py --host 127.0.0.1 --port 8095
 
 ---
 
-## ۴. راهنمای سوییچ‌ها (CLI Options)
+## ۴. کانفیگ‌ساز مستقل (`config-gen.py` — ادغام‌شده از `void-config-gen`)
+
+</div>
+
+```bash
+# تولید لینک‌های URI ویژه نت ملی (ArvanCDN + Spoofing + Clean IPs)
+python3 config-gen.py --mode national --address arvan.example.com --sni snapp.ir,www.varzesh3.com --clean 5
+
+# تولید خروجی کامل Xray-core JSON (دارای Fragment و DNS Resolver داخلی)
+python3 config-gen.py --mode national --address arvan.example.com --json -o client.json
+
+# تولید کانفیگ REALITY
+python3 config-gen.py --mode reality --address 1.2.3.4 --port 443 --pbk <PUBLIC_KEY> --sid <SHORT_ID> --sni www.varzesh3.com
+```
+
+<div dir="rtl">
+
+---
+
+## ۵. راهنمای سوییچ‌ها (CLI Options)
 
 | گزینه | توضیح |
 |---|---|
@@ -115,7 +140,7 @@ python3 web-panel.py --host 127.0.0.1 --port 8095
 
 ---
 
-## ۵. جدول کانفیگ‌های پشتیبانی‌شده
+## ۶. جدول کانفیگ‌های پشتیبانی‌شده
 
 | کانفیگ | کد | توضیح |
 |---|---|---|
@@ -133,10 +158,21 @@ python3 web-panel.py --host 127.0.0.1 --port 8095
 
 ---
 
+## ۶. دانلود نسخه آماده (Releases)
+
+علاوه بر نصب تک‌خطی، بسته‌های نسخه‌بندی‌شده (`.tar.gz` و `.zip`) از بخش [Releases](https://github.com/VoidStudioos/void-pro-config/releases) قابل دانلود هستند. تاریخچه‌ی تغییرات هر نسخه در [CHANGELOG.md](CHANGELOG.md) ثبت شده است.
+
 ## نیازمندی‌ها
 - سیستم‌عامل Ubuntu یا Debian با `python3`، `curl`، `openssl` و `iproute2` (`ss`).
 - هسته‌ی **Xray-core 26.x** برای قابلیت‌های FinalMask، Hysteria2 و PQ Sudoku.
 - باز کردن پورت‌های اعلام‌شده در پایان نصب در فایروال دیتاسنتر/کلاد (TCP و برای Hysteria2 پروتکل UDP).
+
+## مشارکت در توسعه (Contributing)
+
+گزارش باگ، پیشنهاد بهبود و Pull Request پذیرفته می‌شود:
+1. ریپو را Fork کنید و یک شاخه‌ی جدید بسازید (`git checkout -b feat/your-change`).
+2. مطمئن شوید همه‌ی فایل‌های متنی و اسکریپت‌ها از پایان خط `LF` استفاده می‌کنند و سینتکس Bash و Python سالم است (`bash -n *.sh` و `python3 -m py_compile web-panel.py`).
+3. Pull Request خود را با توضیح دقیق تغییرات ارسال کنید.
 
 ## مجوز (License)
 

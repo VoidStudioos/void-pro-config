@@ -11,10 +11,16 @@ import re
 import socket
 import subprocess
 import threading
+import importlib.util
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 INSTALLER = os.path.join(SCRIPT_DIR, "install-pasarguard.sh")
+CONFIG_GEN_PATH = os.path.join(SCRIPT_DIR, "config-gen.py")
+
+_cg_spec = importlib.util.spec_from_file_location("config_gen", CONFIG_GEN_PATH)
+config_gen = importlib.util.module_from_spec(_cg_spec)
+_cg_spec.loader.exec_module(config_gen)
 
 STATE = {
     "running": False,
@@ -144,20 +150,31 @@ HTML = """<!DOCTYPE html>
   .status { font-size: 13px; font-weight: 600; }
   .status.ok { color: var(--ok); }
   .status.err { color: var(--err); }
+  .tabs { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
+  .tab { background: var(--card); color: var(--muted); border: 1px solid var(--border); padding: 9px 16px; border-radius: 10px; cursor: pointer; font-size: 13px; font-weight: 600; }
+  .tab.active { background: rgba(56,189,248,0.14); color: var(--accent); border-color: var(--accent); }
+  .hidden { display: none; }
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
     <div>
-      <h1>Void Pro-Config</h1>
-      <div class="sub">وب‌پنل مدیریت کانفیگ‌های حرفه‌ای و نت ملی (ArvanCDN + Spoofing) برای PasarGuard</div>
+      <h1>Void Pro-Config &amp; Config-Gen</h1>
+      <div class="sub">نصاب افزایشی و کانفیگ‌ساز مستقل نت ملی (ArvanCDN + Spoofing + Resolver)</div>
     </div>
     <div class="row">
       <button class="btn secondary" onclick="applyNationalPreset()">🇮🇷 پیش‌تنظیم نت ملی (Arvan + Spoof)</button>
       <button class="btn secondary" onclick="scanPorts()">اسکن ۲۰ پورت آزاد</button>
     </div>
   </header>
+
+  <div class="tabs">
+    <button class="tab active" id="tab-btn-panel" onclick="switchTab('panel')">۱. نصب روی پنل پاسارگارد</button>
+    <button class="tab" id="tab-btn-gen" onclick="switchTab('gen')">۲. کانفیگ‌ساز مستقل (Void Config-Gen)</button>
+  </div>
+
+  <div id="tab-panel">
 
   <div class="card">
     <h2>۱. اطلاعات اتصال به پنل PasarGuard</h2>
@@ -248,10 +265,104 @@ HTML = """<!DOCTYPE html>
     </div>
     <pre id="out">خروجی اجرای اسکریپت اینجا نمایش داده می‌شود...</pre>
   </div>
+  </div><!-- /tab-panel -->
+
+  <div id="tab-gen" class="hidden">
+    <div class="card">
+      <h2>ساخت سریع کانفیگ بدون دست زدن به پنل (URI + Xray JSON)</h2>
+      <div class="grid">
+        <div>
+          <label>حالت تولید</label>
+          <input id="cg-mode" type="text" value="national" placeholder="national | cdn | reality | spoof | hy2 | all">
+        </div>
+        <div>
+          <label>آدرس سرور یا دامنه</label>
+          <input id="cg-addr" type="text" placeholder="arvan.example.com یا 1.2.3.4">
+        </div>
+        <div>
+          <label>دامنه Host / SNI برای CDN</label>
+          <input id="cg-cdn" type="text" placeholder="arvan.example.com">
+        </div>
+        <div>
+          <label>پورت</label>
+          <input id="cg-port" type="number" value="443">
+        </div>
+        <div>
+          <label>UUID (خالی = تصادفی)</label>
+          <input id="cg-uuid" type="text" placeholder="auto-generated">
+        </div>
+        <div>
+          <label>تعداد آی‌پی تمیز (Arvan / CF)</label>
+          <input id="cg-clean" type="number" min="0" max="20" value="5">
+        </div>
+        <div>
+          <label>کلید عمومی REALITY (اختیاری)</label>
+          <input id="cg-pbk" type="text" placeholder="pbk...">
+        </div>
+        <div>
+          <label>Short ID (اختیاری)</label>
+          <input id="cg-sid" type="text" placeholder="auto-generated">
+        </div>
+      </div>
+      <div class="row" style="margin-top: 12px;">
+        <button class="btn" onclick="genConfigs('uri')">تولید لینک‌های URI</button>
+        <button class="btn secondary" onclick="genConfigs('json')">تولید Xray JSON (با Fragment و DNS)</button>
+        <button class="btn secondary" onclick="copyGen()">کپی خروجی</button>
+        <span id="cg-status" class="status"></span>
+      </div>
+    </div>
+    <div class="card">
+      <pre id="cg-out">برای تولید کانفیگ، دکمه‌ی بالا را بزنید...</pre>
+    </div>
+  </div><!-- /tab-gen -->
 </div>
 
 <script>
 let timer = null;
+
+function switchTab(name) {
+  document.getElementById('tab-panel').classList.toggle('hidden', name !== 'panel');
+  document.getElementById('tab-gen').classList.toggle('hidden', name !== 'gen');
+  document.getElementById('tab-btn-panel').classList.toggle('active', name === 'panel');
+  document.getElementById('tab-btn-gen').classList.toggle('active', name === 'gen');
+}
+
+async function genConfigs(fmt) {
+  const payload = {
+    mode: document.getElementById('cg-mode').value.trim() || 'national',
+    address: document.getElementById('cg-addr').value.trim(),
+    cdn_host: document.getElementById('cg-cdn').value.trim(),
+    port: parseInt(document.getElementById('cg-port').value || '443', 10),
+    uuid: document.getElementById('cg-uuid').value.trim(),
+    clean_count: parseInt(document.getElementById('cg-clean').value || '5', 10),
+    pbk: document.getElementById('cg-pbk').value.trim(),
+    sid: document.getElementById('cg-sid').value.trim(),
+    sni: document.getElementById('sni').value.trim(),
+    resolver: document.getElementById('resolver').value.trim(),
+    as_json: fmt === 'json'
+  };
+  const r = await fetch('/api/generate', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload) });
+  const d = await r.json();
+  const pre = document.getElementById('cg-out');
+  const st = document.getElementById('cg-status');
+  if (fmt === 'json') {
+    pre.textContent = JSON.stringify(d, null, 2);
+    st.textContent = `${Array.isArray(d) ? d.length : 0} پروفایل JSON ساخته شد`;
+  } else {
+    pre.textContent = (d.uris || []).join('\n');
+    st.textContent = `${(d.uris || []).length} لینک URI ساخته شد`;
+  }
+  st.className = 'status ok';
+}
+
+function copyGen() {
+  const txt = document.getElementById('cg-out').textContent;
+  navigator.clipboard.writeText(txt).then(() => {
+    const st = document.getElementById('cg-status');
+    st.textContent = 'کپی شد ✓';
+    st.className = 'status ok';
+  });
+}
 
 function addSni(dom) {
   const el = document.getElementById('sni');
@@ -363,11 +474,27 @@ class Handler(BaseHTTPRequestHandler):
             self._json(404, {"error": "not found"})
 
     def do_POST(self):
+        ln = int(self.headers.get("Content-Length", "0"))
+        data = json.loads(self.rfile.read(ln).decode("utf-8") or "{}")
+        if self.path == "/api/generate":
+            res = config_gen.generate_configs(
+                mode=str(data.get("mode") or "national"),
+                address=str(data.get("address") or ""),
+                port=int(data.get("port") or 443),
+                uid=str(data.get("uuid") or ""),
+                cdn_host=str(data.get("cdn_host") or ""),
+                snis=[x.strip() for x in str(data.get("sni") or "").split(",") if x.strip()],
+                resolvers=[x.strip() for x in str(data.get("resolver") or "").split(",") if x.strip()],
+                pbk=str(data.get("pbk") or ""),
+                sid=str(data.get("sid") or ""),
+                clean_count=max(0, min(20, int(data.get("clean_count") or 0))),
+                as_json=bool(data.get("as_json")),
+            )
+            self._json(200, res)
+            return
         if self.path != "/api/run":
             self._json(404, {"error": "not found"})
             return
-        ln = int(self.headers.get("Content-Length", "0"))
-        data = json.loads(self.rfile.read(ln).decode("utf-8") or "{}")
         args = ["--ports", "auto"]
         for k in ("panel", "token", "domain", "cdn", "email", "clean", "configs", "sni", "resolver"):
             v = str(data.get(k, "")).strip()
