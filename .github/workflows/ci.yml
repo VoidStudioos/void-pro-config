@@ -38,7 +38,7 @@ jobs:
           python3 - <<'PY'
           import ast, pathlib, re
 
-          for pyf in ('web-panel.py', 'config-gen.py'):
+          for pyf in ('web-panel.py', 'config-gen.py', 'scanner.py'):
               ast.parse(pathlib.Path(pyf).read_text(encoding='utf-8'), filename=pyf)
               print(f"Python syntax OK: {pyf}")
 

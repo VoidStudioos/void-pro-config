@@ -20,10 +20,15 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 INSTALLER = os.path.join(SCRIPT_DIR, "install-pasarguard.sh")
 CONFIG_GEN_PATH = os.path.join(SCRIPT_DIR, "config-gen.py")
+SCANNER_PATH = os.path.join(SCRIPT_DIR, "scanner.py")
 
 _cg_spec = importlib.util.spec_from_file_location("config_gen", CONFIG_GEN_PATH)
 config_gen = importlib.util.module_from_spec(_cg_spec)
 _cg_spec.loader.exec_module(config_gen)
+
+_sc_spec = importlib.util.spec_from_file_location("scanner", SCANNER_PATH)
+scanner = importlib.util.module_from_spec(_sc_spec)
+_sc_spec.loader.exec_module(scanner)
 
 STATE = {
     "running": False,
@@ -157,6 +162,25 @@ HTML = """<!DOCTYPE html>
   .tab { background: var(--card); color: var(--muted); border: 1px solid var(--border); padding: 9px 16px; border-radius: 10px; cursor: pointer; font-size: 13px; font-weight: 600; }
   .tab.active { background: rgba(56,189,248,0.14); color: var(--accent); border-color: var(--accent); }
   .hidden { display: none; }
+  select {
+    width: 100%; background: #0b0f19; border: 1px solid var(--border); color: var(--text);
+    padding: 9px 11px; border-radius: 8px; font-size: 13px;
+  }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin-bottom: 12px; }
+  .stat { background: #0b0f19; border: 1px solid var(--border); border-radius: 10px; padding: 10px; text-align: center; }
+  .stat .num { font-size: 20px; font-weight: 800; color: var(--accent); }
+  .stat .lbl { font-size: 11px; color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; direction: ltr; text-align: left; }
+  th, td { padding: 8px 10px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 600; background: #0b0f19; position: sticky; top: 0; }
+  .tbl-wrap { max-height: 420px; overflow: auto; border: 1px solid var(--border); border-radius: 10px; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; }
+  .badge.OK { background: rgba(34,197,94,0.15); color: #22c55e; }
+  .badge.WARN { background: rgba(234,179,8,0.15); color: #eab308; }
+  .badge.HIJACKED { background: rgba(239,68,68,0.22); color: #f87171; }
+  .badge.FAIL { background: rgba(148,163,184,0.14); color: #94a3b8; }
+  .bar { width: 64px; height: 6px; background: #1e293b; border-radius: 4px; overflow: hidden; display: inline-block; vertical-align: middle; margin-right: 6px; }
+  .bar > i { display: block; height: 100%; background: var(--accent); }
 </style>
 </head>
 <body>
@@ -175,6 +199,7 @@ HTML = """<!DOCTYPE html>
   <div class="tabs">
     <button class="tab active" id="tab-btn-panel" onclick="switchTab('panel')">۱. نصب روی پنل پاسارگارد</button>
     <button class="tab" id="tab-btn-gen" onclick="switchTab('gen')">۲. کانفیگ‌ساز مستقل (Void Config-Gen)</button>
+    <button class="tab" id="tab-btn-scan" onclick="switchTab('scan')">۳. اسکنر پیشرفته (سبک WhiteDNS)</button>
   </div>
 
   <div id="tab-panel">
@@ -322,16 +347,187 @@ HTML = """<!DOCTYPE html>
       <pre id="cg-out">برای تولید کانفیگ، دکمه‌ی بالا را بزنید...</pre>
     </div>
   </div><!-- /tab-gen -->
+
+  <div id="tab-scan" class="hidden">
+    <div class="card">
+      <h2>اسکنر چندپروتکلی هم‌زمان (DNS Hijack Check + Arvan/CF CIDR + SNI TLS 1.3)</h2>
+      <div class="grid">
+        <div>
+          <label>نوع اسکن</label>
+          <select id="sc-mode">
+            <option value="dns">DNS Resolver (UDP / TCP / DoT / DoH + تشخیص Hijack)</option>
+            <option value="ip">Clean IP / CIDR (ArvanCDN / Cloudflare)</option>
+            <option value="sni">SNI / TLS 1.3 + ALPN h2 (مناسب REALITY)</option>
+          </select>
+        </div>
+        <div>
+          <label>اهداف سفارشی (خالی = لیست پیش‌فرض)</label>
+          <input id="sc-targets" type="text" placeholder="185.143.232.0/28 یا 178.22.122.100,1.1.1.1">
+        </div>
+        <div>
+          <label>SNI (برای اسکن IP)</label>
+          <input id="sc-sni" type="text" placeholder="arvan.example.com">
+        </div>
+        <div>
+          <label>پورت</label>
+          <input id="sc-port" type="number" value="443">
+        </div>
+        <div>
+          <label>تعداد Thread هم‌زمان</label>
+          <input id="sc-workers" type="number" min="1" max="64" value="24">
+        </div>
+        <div>
+          <label>حداکثر تعداد هدف (CIDR)</label>
+          <input id="sc-limit" type="number" min="1" max="256" value="64">
+        </div>
+      </div>
+      <div class="row" style="margin-top: 12px;">
+        <button id="sc-btn" class="btn" onclick="runScanner()">شروع اسکن پیشرفته</button>
+        <button class="btn secondary" onclick="copyBestScan()">کپی بهترین‌ها</button>
+        <button class="btn secondary" onclick="applyBestDns()">ارسال بهترین DNSها به تب پنل</button>
+        <button class="btn secondary" onclick="exportScan('csv')">CSV</button>
+        <button class="btn secondary" onclick="exportScan('json')">JSON</button>
+        <button class="btn secondary" onclick="exportScan('txt')">TXT</button>
+        <span id="sc-status" class="status"></span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="stats">
+        <div class="stat"><div class="num" id="st-total">0</div><div class="lbl">کل نتایج</div></div>
+        <div class="stat"><div class="num" id="st-ok" style="color:#22c55e;">0</div><div class="lbl">سالم (OK)</div></div>
+        <div class="stat"><div class="num" id="st-bad" style="color:#f87171;">0</div><div class="lbl">Hijacked / Warn</div></div>
+        <div class="stat"><div class="num" id="st-fail" style="color:#94a3b8;">0</div><div class="lbl">ناموفق</div></div>
+      </div>
+      <div class="tbl-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Status</th>
+              <th>Score</th>
+              <th>Target</th>
+              <th>Best (ms)</th>
+              <th>Details</th>
+            </tr>
+          </thead>
+          <tbody id="sc-body">
+            <tr><td colspan="6" style="text-align:center;color:#8b9bb4;padding:24px;">هنوز اسکنی اجرا نشده است.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div><!-- /tab-scan -->
 </div>
 
 <script>
 let timer = null;
+let lastScanResults = [];
 
 function switchTab(name) {
-  document.getElementById('tab-panel').classList.toggle('hidden', name !== 'panel');
-  document.getElementById('tab-gen').classList.toggle('hidden', name !== 'gen');
-  document.getElementById('tab-btn-panel').classList.toggle('active', name === 'panel');
-  document.getElementById('tab-btn-gen').classList.toggle('active', name === 'gen');
+  for (const t of ['panel', 'gen', 'scan']) {
+    document.getElementById('tab-' + t).classList.toggle('hidden', name !== t);
+    document.getElementById('tab-btn-' + t).classList.toggle('active', name === t);
+  }
+}
+
+async function runScanner() {
+  const btn = document.getElementById('sc-btn');
+  const st = document.getElementById('sc-status');
+  btn.disabled = true;
+  st.textContent = 'در حال اسکن هم‌زمان...';
+  st.className = 'status';
+  const payload = {
+    mode: document.getElementById('sc-mode').value,
+    targets: document.getElementById('sc-targets').value.trim(),
+    sni: document.getElementById('sc-sni').value.trim(),
+    port: parseInt(document.getElementById('sc-port').value || '443', 10),
+    workers: parseInt(document.getElementById('sc-workers').value || '24', 10),
+    limit: parseInt(document.getElementById('sc-limit').value || '64', 10)
+  };
+  try {
+    const r = await fetch('/api/scan', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload) });
+    const d = await r.json();
+    lastScanResults = d.results || [];
+    renderScan(lastScanResults);
+    st.textContent = `اسکن کامل شد (${lastScanResults.length} مورد)`;
+    st.className = 'status ok';
+  } catch (e) {
+    st.textContent = 'خطا در اسکن: ' + e;
+    st.className = 'status err';
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function renderScan(rows) {
+  const ok = rows.filter(x => x.status === 'OK').length;
+  const bad = rows.filter(x => x.status === 'HIJACKED' || x.status === 'WARN').length;
+  const fail = rows.filter(x => x.status === 'FAIL').length;
+  document.getElementById('st-total').textContent = rows.length;
+  document.getElementById('st-ok').textContent = ok;
+  document.getElementById('st-bad').textContent = bad;
+  document.getElementById('st-fail').textContent = fail;
+  const tb = document.getElementById('sc-body');
+  if (!rows.length) {
+    tb.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#8b9bb4;">نتیجه‌ای یافت نشد.</td></tr>';
+    return;
+  }
+  tb.innerHTML = rows.map((r, i) => {
+    const ms = r.best_ms >= 0 ? r.best_ms + ' ms' : '-';
+    let det = '';
+    if (r.type === 'dns' || r.type === 'doh') {
+      det = `UDP:${r.udp_ms>=0?r.udp_ms+'ms':'-'} TCP:${r.tcp_ms>=0?r.tcp_ms+'ms':'-'} DoT/H:${r.dot_ms>=0?r.dot_ms+'ms':'-'}` + (r.resolved ? ` → ${r.resolved}` : '');
+    } else {
+      det = `${r.tls || '-'} / ${r.alpn || '-'}`;
+    }
+    return `<tr>
+      <td>${i + 1}</td>
+      <td><span class="badge ${r.status}">${r.status}</span></td>
+      <td><span class="bar"><i style="width:${r.score}%"></i></span>${r.score}</td>
+      <td style="font-family:monospace;">${r.target}</td>
+      <td>${ms}</td>
+      <td style="color:#8b9bb4;font-size:11px;">${det}</td>
+    </tr>`;
+  }).join('');
+}
+
+function copyBestScan() {
+  const best = lastScanResults.filter(r => r.status === 'OK').slice(0, 10).map(r => r.target).join('\n');
+  if (!best) return;
+  navigator.clipboard.writeText(best).then(() => {
+    const st = document.getElementById('sc-status');
+    st.textContent = '۱۰ نتیجه‌ی برتر کپی شد ✓';
+    st.className = 'status ok';
+  });
+}
+
+function applyBestDns() {
+  const best = lastScanResults.filter(r => r.type === 'dns' && r.status === 'OK' && !r.hijacked).slice(0, 4).map(r => r.target);
+  if (!best.length) { alert('ابتدا اسکن DNS انجام دهید.'); return; }
+  document.getElementById('resolver').value = best.join(',');
+  switchTab('panel');
+  const st = document.getElementById('res-status');
+  st.textContent = 'بهترین ریسالورهای اسکن‌شده جایگذاری شدند ✓';
+  st.className = 'status ok';
+}
+
+function exportScan(fmt) {
+  if (!lastScanResults.length) return;
+  let content = '', mime = 'text/plain';
+  if (fmt === 'json') {
+    content = JSON.stringify(lastScanResults, null, 2); mime = 'application/json';
+  } else if (fmt === 'csv') {
+    const keys = Object.keys(lastScanResults[0]);
+    content = [keys.join(','), ...lastScanResults.map(r => keys.map(k => `"${String(r[k] ?? '').replace(/"/g, '""')}"`).join(','))].join('\n');
+    mime = 'text/csv';
+  } else {
+    content = lastScanResults.map(r => `[${r.status}] score=${r.score} ${r.best_ms>=0?r.best_ms+'ms':'-'} ${r.target}`).join('\n');
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([content], { type: mime }));
+  a.download = `void-scan.${fmt}`;
+  a.click();
 }
 
 async function genConfigs(fmt) {
@@ -499,6 +695,17 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         ln = int(self.headers.get("Content-Length", "0"))
         data = json.loads(self.rfile.read(ln).decode("utf-8") or "{}")
+        if self.path == "/api/scan":
+            results = scanner.run_scan(
+                mode=str(data.get("mode") or "dns"),
+                targets=[x.strip() for x in str(data.get("targets") or "").split(",") if x.strip()],
+                sni=str(data.get("sni") or "").strip(),
+                port=int(data.get("port") or 443),
+                workers=max(1, min(64, int(data.get("workers") or 24))),
+                limit=max(1, min(256, int(data.get("limit") or 64))),
+            )
+            self._json(200, {"results": results})
+            return
         if self.path == "/api/apply-resolver":
             panel = str(data.get("panel") or "").strip().rstrip("/")
             token = str(data.get("token") or "").strip()
