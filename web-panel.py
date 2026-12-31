@@ -12,6 +12,9 @@ import socket
 import subprocess
 import threading
 import importlib.util
+import ssl
+import urllib.error
+import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -236,6 +239,10 @@ HTML = """<!DOCTYPE html>
           <span class="chip" onclick="setResolver('10.202.10.10,10.202.10.11')">رادار (Radar)</span>
           <span class="chip" onclick="setResolver('178.22.122.100,185.51.200.2,78.157.42.100,10.202.10.202')">ترکیبی نت ملی</span>
         </div>
+        <div class="row" style="margin-top: 8px;">
+          <button class="btn secondary" onclick="applyResolverToPanel()">اعمال مستقیم ریسالور روی پنل پاسارگارد</button>
+          <span id="res-status" class="status"></span>
+        </div>
       </div>
     </div>
   </div>
@@ -375,6 +382,22 @@ function setResolver(val) {
   document.getElementById('resolver').value = val;
 }
 
+async function applyResolverToPanel() {
+  const st = document.getElementById('res-status');
+  st.textContent = 'در حال ارسال به پنل...';
+  st.className = 'status';
+  const payload = {
+    panel: document.getElementById('panel').value.trim(),
+    token: document.getElementById('token').value.trim(),
+    resolver: document.getElementById('resolver').value.trim(),
+    national: document.getElementById('national').checked
+  };
+  const r = await fetch('/api/apply-resolver', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload) });
+  const d = await r.json();
+  st.textContent = d.message || (d.ok ? 'اعمال شد ✓' : 'خطا');
+  st.className = 'status ' + (d.ok ? 'ok' : 'err');
+}
+
 function applyNationalPreset() {
   document.getElementById('national').checked = true;
   document.getElementById('sni').value = 'snapp.ir,www.varzesh3.com,www.digikala.com,www.aparat.com';
@@ -476,6 +499,39 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         ln = int(self.headers.get("Content-Length", "0"))
         data = json.loads(self.rfile.read(ln).decode("utf-8") or "{}")
+        if self.path == "/api/apply-resolver":
+            panel = str(data.get("panel") or "").strip().rstrip("/")
+            token = str(data.get("token") or "").strip()
+            resolvers = [x.strip() for x in str(data.get("resolver") or "").split(",") if x.strip()]
+            national = bool(data.get("national"))
+            if not panel or not token:
+                self._json(400, {"ok": False, "message": "آدرس پنل و توکن ادمین الزامی است."})
+                return
+            if not resolvers:
+                resolvers = ["178.22.122.100", "185.51.200.2", "78.157.42.100", "10.202.10.202"]
+            ctx = ssl.create_default_context()
+            ctx.check_hostname = False
+            ctx.verify_mode = ssl.CERT_NONE
+            headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+            try:
+                req = urllib.request.Request(f"{panel}/api/core/config", headers=headers, method="GET")
+                with urllib.request.urlopen(req, context=ctx, timeout=15) as resp:
+                    cfg = json.loads(resp.read().decode("utf-8"))
+                dns_servers = [{"address": resolvers[0], "domains": ["geosite:category-ir"]}] + resolvers
+                if not national:
+                    dns_servers += ["1.1.1.1", "8.8.8.8"]
+                dns_cfg = dict(cfg.get("dns") or {})
+                dns_cfg["servers"] = dns_servers
+                dns_cfg.setdefault("queryStrategy", "UseIPv4")
+                cfg["dns"] = dns_cfg
+                body = json.dumps(cfg).encode("utf-8")
+                put_req = urllib.request.Request(f"{panel}/api/core/config", data=body, headers=headers, method="PUT")
+                with urllib.request.urlopen(put_req, context=ctx, timeout=20):
+                    pass
+                self._json(200, {"ok": True, "message": f"ریسالورها ({', '.join(resolvers)}) روی پنل اعمال شدند ✓"})
+            except Exception as e:
+                self._json(500, {"ok": False, "message": f"خطا در ارتباط با پنل: {e}"})
+            return
         if self.path == "/api/generate":
             res = config_gen.generate_configs(
                 mode=str(data.get("mode") or "national"),
